@@ -42,6 +42,10 @@ jobs:
           docker exec terradata-prefect-worker prefect deployment run verification-plateforme/demo
           sleep 30
           docker logs terradata-prefect-worker 2>&1 | grep -q "Schémas accessibles dans analytic : brut, marts, rag, rls, staging"
+      - name: Ing?rer les communes et provisionner Superset
+        run: |
+          docker exec terradata-prefect-worker prefect deployment run ingestion-communes/demo --watch
+          python scripts/superset_provisionner.py
       - name: Logs en cas d'échec
         if: failure()
         run: docker compose --profile core logs --tail=200

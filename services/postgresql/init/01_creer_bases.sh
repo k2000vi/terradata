@@ -70,12 +70,13 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA staging, marts
         GRANT SELECT ON TABLES TO prefect_worker;
 
-    -- superset_ro ne lit que les marts et les périmètres RLS.
-    GRANT USAGE ON SCHEMA marts, rls TO superset_ro;
+    -- superset_ro lit les marts et les périmètres RLS ; `brut` est ouvert en
+    -- lecture pour l'exploration SQL Lab (les dashboards finaux pointent marts).
+    GRANT USAGE ON SCHEMA marts, rls, brut TO superset_ro;
     ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA marts, rls
         GRANT SELECT ON TABLES TO superset_ro;
     ALTER DEFAULT PRIVILEGES FOR ROLE prefect_worker IN SCHEMA brut
-        GRANT SELECT ON TABLES TO dbt;
+        GRANT SELECT ON TABLES TO dbt, superset_ro;
 SQL
 
 echo ">> Initialisation terminée"

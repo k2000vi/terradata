@@ -23,6 +23,10 @@ demo-light: secrets ## Démarre le socle (Traefik, PostgreSQL, Prefect, Superset
 	$(COMPOSE) --profile core up -d --build --wait
 	@$(PYTHON) scripts/afficher_acces.py
 
+demo-donnees: ## Charge l'open data (communes, adresses, hydrométrie) et provisionne le dashboard Superset
+	docker exec terradata-prefect-worker prefect deployment run ingestion-complete/demo --watch
+	@$(PYTHON) scripts/superset_provisionner.py
+
 up: ## Démarre les profils passés en PROFILS="core ia" (défaut : core)
 	$(COMPOSE) $(foreach p,$(or $(PROFILS),core),--profile $(p)) up -d --build
 

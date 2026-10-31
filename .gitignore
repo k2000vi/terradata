@@ -15,7 +15,8 @@ __pycache__/
 
 # Données locales et artefacts
 donnees/brut/
-donnees/cache/
+donnees/cache/*
+!donnees/cache/.gitkeep
 *.parquet
 *.duckdb
 dbt/target/

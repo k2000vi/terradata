@@ -15,3 +15,41 @@ deployments:
     work_pool:
       name: demo
     tags: ["demo", "sante"]
+
+  - name: demo
+    description: Charge communes, adresses BAN et hydrométrie Hub'Eau dans brut (Dordogne par défaut).
+    entrypoint: ingestion/complete.py:ingestion_complete
+    parameters:
+      departements: ["24"]
+      nb_jours_hydrometrie: 365
+    work_pool:
+      name: demo
+    tags: ["demo", "ingestion"]
+
+  - name: demo
+    description: Communes seules (geo.api.gouv.fr).
+    entrypoint: ingestion/communes.py:ingestion_communes
+    parameters:
+      departements: ["24"]
+    work_pool:
+      name: demo
+    tags: ["ingestion"]
+
+  - name: demo
+    description: Adresses BAN seules.
+    entrypoint: ingestion/adresses.py:ingestion_adresses
+    parameters:
+      departements: ["24"]
+    work_pool:
+      name: demo
+    tags: ["ingestion"]
+
+  - name: demo
+    description: Hydrométrie Hub'Eau seule.
+    entrypoint: ingestion/hydrometrie.py:ingestion_hydrometrie
+    parameters:
+      departements: ["24"]
+      nb_jours: 365
+    work_pool:
+      name: demo
+    tags: ["ingestion"]

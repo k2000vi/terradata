@@ -51,6 +51,31 @@ make sante
 docker exec terradata-prefect-worker prefect deployment run verification-plateforme/demo
 ```
 
+## Charger des données réelles
+
+```bash
+make demo-donnees
+```
+
+Cette commande lance le flow `ingestion-complete` (≈ 2 min) puis provisionne Superset.
+Les sources sont de l'open data français, sans clé d'API, pour un département (Dordogne
+par défaut, paramètre `departements` du flow) :
+
+| Source | Table | Volume (24) | Particularité |
+|---|---|---|---|
+| [geo.api.gouv.fr](https://geo.api.gouv.fr) | `brut.communes` | 503 lignes | population, surface, centroïde |
+| [Base Adresse Nationale](https://adresse.data.gouv.fr) | `brut.adresses` | ≈ 273 000 lignes | CSV gzip de 10 Mo, lu en flux par Polars |
+| [Hub'Eau hydrométrie v2](https://hubeau.eaufrance.fr) | `brut.hydrometrie_stations`, `brut.hydrometrie_observations` | 51 stations, ≈ 16 000 débits journaliers | pagination par curseur, hypertable TimescaleDB |
+
+Les téléchargements sont mis en cache dans `donnees/cache/` (ignoré par git) pour que
+les relances soient instantanées. Les tables du schéma `brut` sont remplacées à chaque
+exécution : c'est la zone brute, dbt (J3) construira les modèles dessus.
+
+Le dashboard **Territoire** (http://superset.terradata.localhost/superset/dashboard/territoire/)
+est créé par l'API Superset (`scripts/superset_provisionner.py`, idempotent) : connexion
+`analytic` en lecture seule, deux datasets, un classement des communes par population et
+la courbe du débit moyen journalier des rivières.
+
 ## Architecture
 
 ```
@@ -90,7 +115,7 @@ Redpanda, dbt, IA locale Ollama, observabilité, gouvernance) sont décrits dans
 ```
 terradata/
 ├── docker-compose.yml        # racine : include des services + réseau partagé
-├── Makefile                  # demo-light, up, down, ps, logs, sante, clean, lint, test
+├── Makefile                  # demo-light, demo-donnees, up, down, ps, logs, sante, clean, lint, test
 ├── .env.example              # toutes les variables, aucune valeur secrète
 ├── services/
 │   ├── traefik/compose.yml
@@ -98,6 +123,9 @@ terradata/
 │   ├── prefect/{compose.yml, Dockerfile, requirements.txt}
 │   └── superset/{compose.yml, Dockerfile, config/superset_config.py}
 ├── flows/                    # flows Prefect + prefect.yaml (déploiements)
+│   ├── outils/               # téléchargement avec cache, écriture PostgreSQL, hypertables
+│   └── ingestion/            # communes, adresses, hydrométrie, complète
+├── donnees/cache/            # fichiers téléchargés (ignoré par git)
 ├── scripts/                  # outillage Python du Makefile (stdlib uniquement)
 ├── docs/adr/                 # Architecture Decision Records
 ├── tests/                    # tests pytest des scripts et des flows
@@ -108,6 +136,7 @@ terradata/
 
 ```bash
 make aide          # liste des cibles
+make demo-donnees  # ingestion open data + dashboard Superset
 make ps            # état et santé des conteneurs
 make logs SERVICE=prefect-server
 make down          # arrêt, volumes conservés
