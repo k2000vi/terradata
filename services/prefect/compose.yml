@@ -1,0 +1,101 @@
+# ------------------------------------------------------------------------------
+# Prefect 3 — orchestration (ADR 0005)
+# - prefect-server : API + UI, métadonnées dans la base `prefect` de l'instance
+#   PostgreSQL partagée.
+# - prefect-worker : exécute les flows du dossier `flows/` (work pool `demo`,
+#   type process). Le pool est créé automatiquement au premier démarrage.
+# ------------------------------------------------------------------------------
+x-prefect-commun: &prefect-commun
+  image: prefecthq/prefect:${VERSION_PREFECT}
+  profiles: ["core"]
+  environment: &prefect-env
+    TZ: ${TZ}
+    PREFECT_ENABLE_TELEMETRY: "false"
+    PREFECT_API_URL: http://prefect-server:4200/api
+  networks:
+    - terradata-net
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  prefect-server:
+    <<: *prefect-commun
+    container_name: terradata-prefect-server
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    environment:
+      <<: *prefect-env
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:${PG_MDP_PREFECT}@postgresql:5432/prefect
+      PREFECT_UI_URL: http://prefect.${DOMAINE}
+      PREFECT_UI_API_URL: http://prefect.${DOMAINE}/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    command: prefect server start --host 0.0.0.0
+    volumes:
+      - prefect-home:/root/.prefect
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.prefect.rule: Host(`prefect.${DOMAINE}`)
+      traefik.http.services.prefect.loadbalancer.server.port: "4200"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: 1g
+    cpus: 1.0
+
+  prefect-worker:
+    <<: *prefect-commun
+    build:
+      context: .
+      dockerfile: services/prefect/Dockerfile
+      args:
+        VERSION_PREFECT: ${VERSION_PREFECT}
+    image: terradata/prefect-worker:${VERSION_PREFECT}
+    container_name: terradata-prefect-worker
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+    environment:
+      <<: *prefect-env
+      # Le worker se connecte à `analytic` avec un rôle d'écriture limité aux
+      # schémas brut et rag (voir services/postgresql/init).
+      ANALYTIC_URL: postgresql://prefect_worker:${PG_MDP_PREFECT_WORKER}@postgresql:5432/analytic
+    command: prefect worker start --pool demo --type process
+    volumes:
+      - ./flows:/opt/prefect/flows:ro
+    working_dir: /opt/prefect/flows
+    healthcheck:
+      test: ["CMD-SHELL", "prefect work-pool inspect demo > /dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    mem_limit: 1g
+    cpus: 1.0
+
+  # Enregistre les déploiements décrits dans flows/prefect.yaml puis s'arrête.
+  prefect-deploiement:
+    <<: *prefect-commun
+    image: terradata/prefect-worker:${VERSION_PREFECT}
+    container_name: terradata-prefect-deploiement
+    depends_on:
+      prefect-worker:
+        condition: service_healthy
+    command: prefect --no-prompt deploy --all
+    volumes:
+      - ./flows:/opt/prefect/flows:ro
+    working_dir: /opt/prefect/flows
+    restart: "no"
+    mem_limit: 512m
+
+volumes:
+  prefect-home:
+    name: terradata-prefect-home

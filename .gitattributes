@@ -1,0 +1,6 @@
+# Fins de ligne LF partout : les scripts shell montés dans les conteneurs Linux
+# échouent avec des CRLF (`\r: command not found`).
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.parquet binary

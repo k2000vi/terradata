@@ -1,0 +1,17 @@
+# Déploiements Prefect de terradata (appliqués par le conteneur prefect-deploiement
+# avec `prefect deploy --all`). Le code est déjà monté dans le worker : l'étape
+# `pull` se contente de se placer dans le bon dossier.
+name: terradata
+prefect-version: 3.6.17
+
+pull:
+  - prefect.deployments.steps.set_working_directory:
+      directory: /opt/prefect/flows
+
+deployments:
+  - name: demo
+    description: Vérifie l'accès du worker à la base analytic (test de bout en bout).
+    entrypoint: verification_plateforme.py:verification_plateforme
+    work_pool:
+      name: demo
+    tags: ["demo", "sante"]

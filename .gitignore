@@ -1,0 +1,29 @@
+# Secrets et configuration locale
+.env
+*.env
+!.env.example
+secrets/*.yaml
+!secrets/*.enc.yaml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# Données locales et artefacts
+donnees/brut/
+donnees/cache/
+*.parquet
+*.duckdb
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  qualite:
+    name: Lint et tests unitaires
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Installer les dépendances de développement
+        run: uv sync --group dev
+      - name: Ruff (lint et format)
+        run: |
+          uv run ruff check scripts flows tests
+          uv run ruff format --check scripts flows tests
+      - name: Tests unitaires
+        run: uv run pytest -q
+      - name: Valider la configuration Compose
+        run: |
+          cp .env.example .env
+          docker compose --profile core config --quiet
+
+  demo:
+    name: Démarrage du socle et vérification de santé
+    runs-on: ubuntu-latest
+    needs: qualite
+    steps:
+      - uses: actions/checkout@v4
+      - name: Générer les secrets
+        run: python scripts/generer_env.py
+      - name: Démarrer le profil core
+        run: docker compose --profile core up -d --build --wait --wait-timeout 600
+      - name: Vérifier la santé HTTP
+        run: python scripts/verifier_sante.py
+      - name: Exécuter le flow de vérification
+        run: |
+          docker exec terradata-prefect-worker prefect deployment run verification-plateforme/demo
+          sleep 30
+          docker logs terradata-prefect-worker 2>&1 | grep -q "Schémas accessibles dans analytic : brut, marts, rag, rls, staging"
+      - name: Logs en cas d'échec
+        if: failure()
+        run: docker compose --profile core logs --tail=200
+      - name: Arrêter
+        if: always()
+        run: docker compose --profile core down -v

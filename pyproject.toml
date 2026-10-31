@@ -1,0 +1,28 @@
+[project]
+name = "terradata"
+version = "0.1.0"
+description = "Plateforme data portable : ingestion, transformation, orchestration, dataviz, IA locale, sur Docker Compose."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9",
+    "ruff>=0.9,<1",
+    "prefect>=3.6,<4",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["scripts", "flows", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts", "flows"]

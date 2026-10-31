@@ -1,0 +1,81 @@
+#!/bin/bash
+# ------------------------------------------------------------------------------
+# Création des bases et utilisateurs de terradata (exécuté une seule fois, au
+# premier démarrage du volume, par l'entrypoint officiel PostgreSQL).
+#
+# Principe du moindre privilège : chaque service possède sa base ; la base
+# `analytic` a trois rôles (propriétaire dbt, écriture prefect_worker,
+# lecture seule superset_ro).
+# ------------------------------------------------------------------------------
+set -euo pipefail
+
+# Les mots de passe passent par des variables psql (-v) : jamais concaténés
+# dans la requête, donc aucun risque d'injection ni de problème de quotes.
+psql_super() {
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres "$@"
+}
+
+creer_role() {
+  local nom="$1" mdp="$2"
+  psql_super -v nom="$nom" -v mdp="$mdp" <<'SQL'
+    SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'nom', :'mdp') \gexec
+SQL
+}
+
+creer_base_dediee() {
+  local base="$1" proprietaire="$2"
+  psql_super -v base="$base" -v proprio="$proprietaire" <<'SQL'
+    SELECT format('CREATE DATABASE %I OWNER %I ENCODING UTF8', :'base', :'proprio') \gexec
+    SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'base') \gexec
+SQL
+}
+
+echo ">> Rôles des services"
+creer_role dbt             "$PG_MDP_DBT"
+creer_role prefect_worker  "$PG_MDP_PREFECT_WORKER"
+creer_role superset_ro     "$PG_MDP_SUPERSET_RO"
+creer_role prefect         "$PG_MDP_PREFECT"
+creer_role superset        "$PG_MDP_SUPERSET"
+creer_role keycloak        "$PG_MDP_KEYCLOAK"
+creer_role marquez         "$PG_MDP_MARQUEZ"
+creer_role nifi_registry   "$PG_MDP_NIFI_REGISTRY"
+
+echo ">> Bases de métadonnées (une par service)"
+creer_base_dediee prefect        prefect
+creer_base_dediee superset       superset
+creer_base_dediee keycloak       keycloak
+creer_base_dediee marquez        marquez
+creer_base_dediee nifi_registry  nifi_registry
+
+echo ">> Base analytique"
+creer_base_dediee analytic dbt
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
+    CREATE EXTENSION IF NOT EXISTS timescaledb;
+    CREATE EXTENSION IF NOT EXISTS postgis;
+    CREATE EXTENSION IF NOT EXISTS vector;
+
+    -- Couches de données (ADR 0003) : brut -> staging -> marts ; rls et rag à part.
+    CREATE SCHEMA brut    AUTHORIZATION dbt;
+    CREATE SCHEMA staging AUTHORIZATION dbt;
+    CREATE SCHEMA marts   AUTHORIZATION dbt;
+    CREATE SCHEMA rls     AUTHORIZATION dbt;
+    CREATE SCHEMA rag     AUTHORIZATION dbt;
+
+    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro;
+
+    -- prefect_worker charge les données brutes et les embeddings.
+    GRANT USAGE, CREATE ON SCHEMA brut, rag TO prefect_worker;
+    GRANT USAGE ON SCHEMA staging, marts TO prefect_worker;
+    ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA staging, marts
+        GRANT SELECT ON TABLES TO prefect_worker;
+
+    -- superset_ro ne lit que les marts et les périmètres RLS.
+    GRANT USAGE ON SCHEMA marts, rls TO superset_ro;
+    ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA marts, rls
+        GRANT SELECT ON TABLES TO superset_ro;
+    ALTER DEFAULT PRIVILEGES FOR ROLE prefect_worker IN SCHEMA brut
+        GRANT SELECT ON TABLES TO dbt;
+SQL
+
+echo ">> Initialisation terminée"

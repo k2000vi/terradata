@@ -1,0 +1,26 @@
+# ------------------------------------------------------------------------------
+# terradata — fichier Compose racine
+#
+# Chaque service vit dans `services/<nom>/compose.yml` et est assemblé ici par
+# `include`. `project_directory: .` garantit que les chemins relatifs et le
+# fichier `.env` sont résolus depuis la racine du dépôt (ADR 0014).
+#
+# Profils :
+#   core          Traefik, PostgreSQL, Prefect, Superset         (~5 Go)
+#   (à venir)     ingestion, streaming, ia, observabilite, gouvernance
+# ------------------------------------------------------------------------------
+name: terradata
+
+include:
+  - path: services/traefik/compose.yml
+    project_directory: .
+  - path: services/postgresql/compose.yml
+    project_directory: .
+  - path: services/prefect/compose.yml
+    project_directory: .
+  - path: services/superset/compose.yml
+    project_directory: .
+
+networks:
+  terradata-net:
+    name: terradata-net

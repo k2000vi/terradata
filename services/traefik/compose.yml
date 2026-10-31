@@ -1,0 +1,43 @@
+# ------------------------------------------------------------------------------
+# Traefik — point d'entrée HTTP unique
+# Chaque service se déclare par labels ; Traefik route `<service>.${DOMAINE}`.
+# Pas de TLS en démo locale (ajouté dans le profil `securite`).
+# ------------------------------------------------------------------------------
+services:
+  traefik:
+    image: traefik:${VERSION_TRAEFIK}
+    container_name: terradata-traefik
+    profiles: ["core"]
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=terradata-net
+      - --entrypoints.web.address=:80
+      - --api.dashboard=true
+      - --ping=true
+      - --log.level=INFO
+      - --accesslog=true
+    ports:
+      - "${PORT_HTTP}:80"
+    volumes:
+      # Lecture seule : Traefik n'a besoin que d'observer les conteneurs.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.traefik.rule: Host(`traefik.${DOMAINE}`)
+      traefik.http.routers.traefik.service: api@internal
+    networks:
+      - terradata-net
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+    cpus: 0.5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

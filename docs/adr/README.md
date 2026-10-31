@@ -1,0 +1,21 @@
+# Architecture Decision Records
+
+Chaque décision structurante tient en une page : contexte, décision, raisons, conséquences.
+La numérotation suit le plan du projet ; les numéros manquants sont des ADR à venir.
+
+| N° | Titre | Statut |
+|---|---|---|
+| [0001](0001-compose-plutot-que-kubernetes.md) | Docker Compose plutôt que Kubernetes, k3s ou Swarm | accepté |
+| 0002 | Redpanda plutôt que Kafka, et quand un bus est justifié | à rédiger |
+| 0003 | dbt + DuckDB plutôt que Spark | à rédiger |
+| 0004 | Polars plutôt que Dask ou pandas | à rédiger |
+| 0005 | Prefect plutôt qu'Airflow ou Dagster | à rédiger |
+| 0006 | RLS côté Superset alimentée par dbt | à rédiger |
+| 0007 | PostgreSQL « tout-en-un » (TimescaleDB, PostGIS, pgvector) | à rédiger |
+| 0008 | Keycloak pour l'identité | à rédiger |
+| 0009 | IA locale CPU plutôt qu'API externe | à rédiger |
+| 0010 | Loki plutôt qu'Elastic | à rédiger |
+| 0011 | dbt docs + Marquez plutôt qu'OpenMetadata | à rédiger |
+| 0012 | sops/age plutôt que Vault | à rédiger |
+| [0013](0013-instance-postgresql-unique.md) | Une instance PostgreSQL unique, une base par service | accepté |
+| [0014](0014-compose-include-par-service.md) | Un `compose.yml` par service, assemblés par `include` | accepté |
