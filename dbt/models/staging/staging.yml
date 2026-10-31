@@ -1,0 +1,40 @@
+version: 2
+
+models:
+  - name: stg_communes
+    description: Communes typées avec point géographique (PostGIS).
+    columns:
+      - name: code_insee
+        data_tests: [unique, not_null]
+      - name: population
+        data_tests: [not_null, valeur_positive]
+      - name: surface_ha
+        data_tests: [valeur_positive]
+
+  - name: stg_adresses
+    description: Adresses BAN typées, une ligne par adresse.
+    columns:
+      - name: id_adresse
+        data_tests: [unique, not_null]
+      - name: code_insee
+        data_tests: [not_null]
+
+  - name: stg_hydrometrie_stations
+    description: Stations hydrométriques typées avec point géographique.
+    columns:
+      - name: code_station
+        data_tests: [unique, not_null]
+
+  - name: stg_hydrometrie_observations
+    description: Débit moyen journalier par station, en m³/s.
+    columns:
+      - name: code_station
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('stg_hydrometrie_stations')
+              field: code_station
+      - name: date_obs
+        data_tests: [not_null]
+      - name: debit_moyen_m3s
+        data_tests: [not_null]

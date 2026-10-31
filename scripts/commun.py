@@ -55,6 +55,7 @@ def services_web(env: dict[str, str]) -> list[ServiceWeb]:
         ServiceWeb("Traefik (dashboard)", "traefik", "/api/overview"),
         ServiceWeb("Prefect (orchestration)", "prefect", "/api/health"),
         ServiceWeb("Superset (dataviz)", "superset", "/health", f"{admin} / {mdp}"),
+        ServiceWeb("dbt docs (catalogue)", "docs", "/sante"),
     ]
 
 

@@ -53,3 +53,12 @@ deployments:
     work_pool:
       name: demo
     tags: ["ingestion"]
+
+  - name: demo
+    description: dbt build (seeds, staging, marts, rls, tests) puis génération des docs dbt.
+    entrypoint: transformation/dbt_build.py:transformation_dbt
+    parameters:
+      generer_docs: true
+    work_pool:
+      name: demo
+    tags: ["demo", "transformation"]

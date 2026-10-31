@@ -1,0 +1,33 @@
+# ------------------------------------------------------------------------------
+# Documentation dbt — site statique généré par `dbt docs generate` (flow
+# transformation-dbt) dans dbt/target, servi par nginx derrière Traefik.
+# ------------------------------------------------------------------------------
+services:
+  dbt-docs:
+    image: nginx:${VERSION_NGINX:-1.27-alpine}
+    container_name: terradata-dbt-docs
+    profiles: ["core"]
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ./dbt/target:/usr/share/nginx/html:ro
+      - ./services/dbt-docs/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.dbt-docs.rule: Host(`docs.${DOMAINE}`)
+      traefik.http.services.dbt-docs.loadbalancer.server.port: "80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/sante > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

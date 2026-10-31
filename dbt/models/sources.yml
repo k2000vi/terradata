@@ -1,0 +1,28 @@
+version: 2
+
+sources:
+  - name: brut
+    description: Copie fidèle de l'open data chargée par les flows Prefect d'ingestion.
+    database: analytic
+    schema: brut
+    tables:
+      - name: communes
+        description: Communes (geo.api.gouv.fr).
+        columns:
+          - name: code_insee
+            data_tests: [unique, not_null]
+      - name: adresses
+        description: Base Adresse Nationale, une ligne par adresse.
+        columns:
+          - name: id
+            data_tests: [not_null]
+      - name: hydrometrie_stations
+        description: Stations hydrométriques en service (Hub'Eau v2).
+        columns:
+          - name: code_station
+            data_tests: [unique, not_null]
+      - name: hydrometrie_observations
+        description: Débit moyen journalier par station (hypertable TimescaleDB).
+        loaded_at_field: date_obs::timestamp
+        freshness:
+          warn_after: {count: 30, period: day}

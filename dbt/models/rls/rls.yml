@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: perimetre_utilisateur
+    description: >
+      Table lue par la règle RLS de Superset. Une ligne = un utilisateur autorisé sur
+      un territoire. Alimentée par le seed `perimetres_utilisateurs`.
+    data_tests:
+      - unique:
+          column_name: "utilisateur || '|' || code_territoire"
+    columns:
+      - name: utilisateur
+        data_tests: [not_null]
+      - name: code_territoire
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_territoire')
+              field: code_territoire

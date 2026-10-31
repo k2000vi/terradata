@@ -28,3 +28,9 @@ dbt/dbt_packages/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# dbt
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml

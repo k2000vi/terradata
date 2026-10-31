@@ -66,14 +66,20 @@ services:
     environment:
       <<: *prefect-env
       # Le worker se connecte à `analytic` avec un rôle d'écriture limité aux
-      # schémas brut et rag (voir services/postgresql/init).
+      # schémas staging, marts et rls.
       ANALYTIC_URL: postgresql://prefect_worker:${PG_MDP_PREFECT_WORKER}@postgresql:5432/analytic
       # Cache des fichiers téléchargés (évite de re-télécharger à chaque run).
       TERRADATA_CACHE: /opt/prefect/donnees/cache
+      # Projet dbt (flow transformation-dbt) : le rôle `dbt` est propriétaire des
+      # schémas staging, marts et rls.
+      DBT_PROFILES_DIR: /opt/prefect/dbt
+      DBT_PROJECT_DIR: /opt/prefect/dbt
+      DBT_PG_MDP: ${PG_MDP_DBT}
     command: prefect worker start --pool demo --type process
     volumes:
       - ./flows:/opt/prefect/flows:ro
       - ./donnees:/opt/prefect/donnees
+      - ./dbt:/opt/prefect/dbt
     working_dir: /opt/prefect/flows
     healthcheck:
       test: ["CMD-SHELL", "prefect work-pool inspect demo > /dev/null 2>&1 || exit 1"]

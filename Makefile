@@ -8,7 +8,7 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets config demo-light up down ps logs sante clean lint test
+.PHONY: aide secrets config demo-light demo-donnees demo-rls dbt up down ps logs sante clean lint test
 
 aide: ## Affiche cette aide
 	@$(PYTHON) scripts/afficher_aide.py Makefile
@@ -23,9 +23,16 @@ demo-light: secrets ## Démarre le socle (Traefik, PostgreSQL, Prefect, Superset
 	$(COMPOSE) --profile core up -d --build --wait
 	@$(PYTHON) scripts/afficher_acces.py
 
-demo-donnees: ## Charge l'open data (communes, adresses, hydrométrie) et provisionne le dashboard Superset
+demo-donnees: ## Ingestion open data -> dbt build (tests, docs) -> dashboards Superset (admin + RLS)
 	docker exec terradata-prefect-worker prefect deployment run ingestion-complete/demo --watch
+	docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
 	@$(PYTHON) scripts/superset_provisionner.py
+
+demo-rls: ## Affiche les comptes de démonstration : même dashboard, données différentes selon le territoire
+	@$(PYTHON) scripts/afficher_rls.py
+
+dbt: ## Lance dbt dans le worker, ex. make dbt ARGS="test --select marts" (défaut : build)
+	docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt $(or $(ARGS),build)
 
 up: ## Démarre les profils passés en PROFILS="core ia" (défaut : core)
 	$(COMPOSE) $(foreach p,$(or $(PROFILS),core),--profile $(p)) up -d --build

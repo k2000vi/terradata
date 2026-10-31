@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: dim_territoire
+    description: Territoires de démonstration, grain = un territoire.
+    columns:
+      - name: code_territoire
+        data_tests: [unique, not_null]
+
+  - name: dim_commune
+    description: >
+      Communes enrichies (densité) et rattachées au territoire le plus proche.
+      Grain = une commune. Colonne `code_territoire` filtrée par la RLS Superset.
+    columns:
+      - name: code_insee
+        data_tests: [unique, not_null]
+      - name: code_territoire
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_territoire')
+              field: code_territoire
+      - name: densite_hab_km2
+        description: Habitants par km² (population / surface).
+        data_tests: [valeur_positive]
+
+  - name: fct_adresses_commune
+    description: Nombre d'adresses BAN par commune. Grain = une commune.
+    columns:
+      - name: code_insee
+        data_tests: [unique, not_null]
+      - name: code_territoire
+        data_tests: [not_null]
+      - name: nb_adresses
+        data_tests: [not_null]
+
+  - name: fct_debit_journalier
+    description: >
+      Débit moyen journalier (m³/s) par station, rattaché à sa commune et son territoire.
+      Grain = une station × un jour.
+    data_tests:
+      - unique:
+          column_name: "code_station || '|' || date_obs"
+    columns:
+      - name: code_station
+        data_tests: [not_null]
+      - name: date_obs
+        data_tests: [not_null]
+      - name: debit_moyen_m3s
+        data_tests: [not_null]
+      - name: code_territoire
+        description: Peut être NULL si la station est hors des communes chargées.

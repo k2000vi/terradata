@@ -1,0 +1,31 @@
+version: 2
+
+seeds:
+  - name: territoires
+    description: >
+      Trois territoires de démonstration (Dordogne). Chaque commune est rattachée au
+      territoire dont le chef-lieu est le plus proche (voir `dim_commune`).
+    columns:
+      - name: code_territoire
+        description: Identifiant court du territoire, utilisé par la RLS Superset.
+        data_tests: [unique, not_null]
+      - name: nom_territoire
+        data_tests: [not_null]
+      - name: code_insee_chef_lieu
+        description: Commune siège, utilisée pour le calcul de proximité.
+        data_tests: [not_null]
+
+  - name: perimetres_utilisateurs
+    description: >
+      Périmètre de chaque compte de démonstration : Superset filtre les marts avec
+      `code_territoire IN (SELECT ... WHERE utilisateur = current_username())`.
+    columns:
+      - name: utilisateur
+        description: Nom de connexion Superset.
+        data_tests: [unique, not_null]
+      - name: code_territoire
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('territoires')
+              field: code_territoire

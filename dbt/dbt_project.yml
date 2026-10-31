@@ -1,0 +1,44 @@
+# Projet dbt de terradata : brut -> staging -> marts (étoile) + périmètres RLS.
+# Exécuté dans le worker Prefect (flow `transformation-dbt`) ou à la main :
+#   docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt build
+name: terradata
+version: "1.0.0"
+profile: terradata
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages", "logs"]
+
+models:
+  terradata:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+    rls:
+      +schema: rls
+      +materialized: table
+
+seeds:
+  terradata:
+    +schema: marts
+    territoires:
+      +column_types:
+        code_territoire: text
+        nom_territoire: text
+        code_insee_chef_lieu: text
+        longitude: double precision
+        latitude: double precision
+    perimetres_utilisateurs:
+      +schema: rls
+      +column_types:
+        utilisateur: text
+        code_territoire: text

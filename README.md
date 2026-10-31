@@ -37,6 +37,7 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 |---|---|---|
 | Superset | http://superset.terradata.localhost | Tableaux de bord (identifiants dans `.env`) |
 | Prefect | http://prefect.terradata.localhost | Orchestration des flows |
+| dbt docs | http://docs.terradata.localhost | Catalogue et lineage des modèles dbt |
 | Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard |
 | PostgreSQL | `127.0.0.1:5432` | Base analytique et métadonnées |
 
@@ -57,7 +58,8 @@ docker exec terradata-prefect-worker prefect deployment run verification-platefo
 make demo-donnees
 ```
 
-Cette commande lance le flow `ingestion-complete` (≈ 2 min) puis provisionne Superset.
+Cette commande enchaîne trois étapes (≈ 3 min) : le flow `ingestion-complete`, le flow
+`transformation-dbt` (seeds, modèles, 57 tests, docs) puis le provisionnement de Superset.
 Les sources sont de l'open data français, sans clé d'API, pour un département (Dordogne
 par défaut, paramètre `departements` du flow) :
 
@@ -71,10 +73,41 @@ Les téléchargements sont mis en cache dans `donnees/cache/` (ignoré par git) 
 les relances soient instantanées. Les tables du schéma `brut` sont remplacées à chaque
 exécution : c'est la zone brute, dbt (J3) construira les modèles dessus.
 
-Le dashboard **Territoire** (http://superset.terradata.localhost/superset/dashboard/territoire/)
-est créé par l'API Superset (`scripts/superset_provisionner.py`, idempotent) : connexion
-`analytic` en lecture seule, deux datasets, un classement des communes par population et
-la courbe du débit moyen journalier des rivières.
+## Transformer avec dbt
+
+Le projet [`dbt/`](dbt/) construit une petite étoile dans PostgreSQL, testée à chaque run :
+
+```
+brut.*  ─►  staging.stg_*  (vues : types, dédoublonnage BAN, points PostGIS)
+        ─►  marts.dim_territoire · dim_commune · fct_adresses_commune · fct_debit_journalier
+        ─►  rls.perimetre_utilisateur  (qui a le droit de voir quel territoire)
+```
+
+- `dim_commune` rattache chaque commune au territoire de démonstration dont le chef-lieu
+  est le plus proche (`ST_Distance` PostGIS) ; `fct_debit_journalier` est en m³/s.
+- 57 tests (`unique`, `not_null`, `relationships`, test maison `valeur_positive`) ; le
+  flow Prefect passe en `Failed` et publie un artefact Markdown si un seul échoue.
+- La documentation générée (`dbt docs`) est servie sur http://docs.terradata.localhost.
+
+```bash
+make dbt                              # dbt build dans le worker
+make dbt ARGS="test --select marts"   # n'importe quelle commande dbt
+```
+
+## Sécurité au niveau ligne (RLS)
+
+```bash
+make demo-rls
+```
+
+Un seul dashboard **Mon territoire**, trois comptes (`demo_perigueux`, `demo_bergerac`,
+`demo_sarlat`) : la population, les communes et les débits affichés changent selon le
+compte. La règle Superset lit la table `rls.perimetre_utilisateur` **construite par
+dbt** : ajouter un droit = une ligne dans un seed, pas un clic dans Superset
+([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
+
+Le dashboard admin **Territoire — vue d'ensemble** reste disponible sur le schéma `brut`.
+Les deux sont créés par `scripts/superset_provisionner.py` (API REST, idempotent).
 
 ## Architecture
 
@@ -83,15 +116,15 @@ la courbe du débit moyen journalier des rivières.
                          │   superset.*        prefect.*       traefik.*  │
                          └──────┬─────────────────┬──────────────────────┘
                                 │                 │
-     ┌──────────┐        ┌──────▼──────┐   ┌──────▼──────┐   ┌───────────────┐
-     │  Redis   │◄───────┤  Superset   │   │   Prefect   │──►│ Prefect worker│
-     │  cache   │        │  dataviz    │   │   server    │   │  flows/       │
-     └──────────┘        └──────┬──────┘   └──────┬──────┘   └───────┬───────┘
-                                │ superset_ro     │ prefect          │ prefect_worker
+     ┌──────────┐        ┌──────▼──────┐   ┌──────▼──────┐   ┌───────────────┐   ┌──────────┐
+     │  Redis   │◄───────┤  Superset   │   │   Prefect   │──►│ Prefect worker│──►│ dbt docs │
+     │  cache   │        │ dataviz+RLS │   │   server    │   │ flows/ + dbt/ │   │  nginx   │
+     └──────────┘        └──────┬──────┘   └──────┬──────┘   └───────┬───────┘   └──────────┘
+                                │ superset_ro     │ prefect          │ prefect_worker · dbt
                          ┌──────▼─────────────────▼──────────────────▼───────┐
                          │  PostgreSQL 16 · TimescaleDB · PostGIS · pgvector  │
-                         │  bases : analytic · prefect · superset · keycloak  │
-                         │          marquez · nifi_registry                   │
+                         │  analytic : brut → staging → marts · rls · rag     │
+                         │  + bases prefect · superset · keycloak · marquez…  │
                          └────────────────────────────────────────────────────┘
 ```
 
@@ -115,16 +148,19 @@ Redpanda, dbt, IA locale Ollama, observabilité, gouvernance) sont décrits dans
 ```
 terradata/
 ├── docker-compose.yml        # racine : include des services + réseau partagé
-├── Makefile                  # demo-light, demo-donnees, up, down, ps, logs, sante, clean, lint, test
+├── Makefile                  # demo-light, demo-donnees, demo-rls, dbt, up, down, ps, logs, sante, …
 ├── .env.example              # toutes les variables, aucune valeur secrète
 ├── services/
 │   ├── traefik/compose.yml
 │   ├── postgresql/{compose.yml, init/01_creer_bases.sh}
-│   ├── prefect/{compose.yml, Dockerfile, requirements.txt}
-│   └── superset/{compose.yml, Dockerfile, config/superset_config.py}
+│   ├── prefect/{compose.yml, Dockerfile, requirements.txt}   # worker = Polars + dbt
+│   ├── superset/{compose.yml, Dockerfile, config/superset_config.py}
+│   └── dbt-docs/{compose.yml, default.conf}                   # nginx pour dbt docs
+├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros
 ├── flows/                    # flows Prefect + prefect.yaml (déploiements)
 │   ├── outils/               # téléchargement avec cache, écriture PostgreSQL, hypertables
-│   └── ingestion/            # communes, adresses, hydrométrie, complète
+│   ├── ingestion/            # communes, adresses, hydrométrie, complète
+│   └── transformation/       # dbt build + docs, rapport en artefact Prefect
 ├── donnees/cache/            # fichiers téléchargés (ignoré par git)
 ├── scripts/                  # outillage Python du Makefile (stdlib uniquement)
 ├── docs/adr/                 # Architecture Decision Records
@@ -136,7 +172,9 @@ terradata/
 
 ```bash
 make aide          # liste des cibles
-make demo-donnees  # ingestion open data + dashboard Superset
+make demo-donnees  # ingestion open data → dbt → dashboards Superset
+make demo-rls      # comptes de démonstration RLS
+make dbt ARGS=...  # commande dbt dans le worker
 make ps            # état et santé des conteneurs
 make logs SERVICE=prefect-server
 make down          # arrêt, volumes conservés

@@ -1,4 +1,6 @@
 adbc-driver-postgresql>=1.4,<2
+dbt-core>=1.9,<2
+dbt-postgres>=1.9,<2
 httpx>=0.28,<1
 polars>=1.20,<2
 psycopg[binary]>=3.2,<4

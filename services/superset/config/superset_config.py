@@ -53,6 +53,8 @@ LANGUAGES = {
 
 # --- Fonctionnalités -----------------------------------------------------------
 FEATURE_FLAGS = {
+    # La règle RLS utilise `{{ current_username() }}` : nécessite le moteur de templates.
+    "ENABLE_TEMPLATE_PROCESSING": True,
     "ROW_LEVEL_SECURITY": True,
     "DASHBOARD_RBAC": True,
     "ALERT_REPORTS": False,

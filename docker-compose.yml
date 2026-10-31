@@ -6,7 +6,7 @@
 # fichier `.env` sont résolus depuis la racine du dépôt (ADR 0014).
 #
 # Profils :
-#   core          Traefik, PostgreSQL, Prefect, Superset         (~5 Go)
+#   core          Traefik, PostgreSQL, Prefect (+ dbt), Superset, docs dbt (~5 Go)
 #   (à venir)     ingestion, streaming, ia, observabilite, gouvernance
 # ------------------------------------------------------------------------------
 name: terradata
@@ -19,6 +19,8 @@ include:
   - path: services/prefect/compose.yml
     project_directory: .
   - path: services/superset/compose.yml
+    project_directory: .
+  - path: services/dbt-docs/compose.yml
     project_directory: .
 
 networks:

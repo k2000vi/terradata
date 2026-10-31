@@ -10,7 +10,7 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | 0003 | dbt + DuckDB plutôt que Spark | à rédiger |
 | 0004 | Polars plutôt que Dask ou pandas | à rédiger |
 | 0005 | Prefect plutôt qu'Airflow ou Dagster | à rédiger |
-| 0006 | RLS côté Superset alimentée par dbt | à rédiger |
+| [0006](0006-rls-superset-alimentee-par-dbt.md) | RLS côté Superset alimentée par dbt | accepté |
 | 0007 | PostgreSQL « tout-en-un » (TimescaleDB, PostGIS, pgvector) | à rédiger |
 | 0008 | Keycloak pour l'identité | à rédiger |
 | 0009 | IA locale CPU plutôt qu'API externe | à rédiger |
