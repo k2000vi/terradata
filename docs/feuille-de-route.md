@@ -7,7 +7,7 @@ Chaque jalon laisse la plateforme dans un état démarrable et testé.
 | J1 — Socle | Traefik, PostgreSQL (6 bases), Prefect, Superset, `make demo-light`, `make sante`, ADR 1/13/14, CI | ✅ |
 | J2 — Données | Open data sans clé (geo.api.gouv.fr, BAN, Hub'Eau v2), flows d'ingestion Polars → `brut` avec cache et hypertable, dashboard Superset provisionné par API, `make demo-donnees` | ✅ |
 | J3 — Transformation | dbt (`staging`, `marts` en étoile, `rls`), 57 tests, docs dbt publiées sur `docs.<domaine>`, flow `transformation-dbt`, RLS Superset par territoire (3 comptes), ADR 0006, `make demo-rls` | ✅ |
-| J4 — Ingestion & flux | NiFi, MinIO (zone brute Parquet), Redpanda, Debezium CDC, Bytewax | à faire |
+| J4 — Zone brute & flux | RustFS (zone brute S3 : Parquet partitionné, lu par DuckDB), Redpanda (SASL + ACL), Debezium CDC sur `operationnel.interventions`, Bytewax (fenêtre glissante, anomalies → Timescale + topic), simulateur IoT, ADR 0002/0015/0016, `make demo-lac`, `make demo-stream`, `make demo-cdc` | ✅ |
 | J5 — Sécurité & gouvernance | Keycloak (SSO Superset/Prefect/Traefik), sops/age, Marquez (lineage), dbt-expectations | à faire |
 | J6 — Observabilité & IA | Prometheus, Grafana, Loki, Alloy, alertes ; Ollama + RAG sur la documentation ; flow de diagnostic | à faire |
-| J7 — Évolution | Rôles Ansible, exemple Terraform Proxmox, trajectoire 3 VM | à faire |
+| J7 — Évolution | Rôles Ansible, exemple Terraform Proxmox, trajectoire 3 VM ; NiFi si un besoin le justifie ([ADR 0016](adr/0016-nifi-reporte.md)) | à faire |

@@ -2,8 +2,11 @@
 
 from pathlib import Path
 
+import pytest
+from enregistrer_connecteur import substituer_variables
+
 from afficher_aide import extraire_cibles
-from commun import ServiceWeb, lire_env, url_service
+from commun import ServiceWeb, lire_env, services_web, url_service
 from generer_env import MARQUEUR, remplacer_marqueurs
 
 
@@ -44,3 +47,23 @@ def test_extraire_cibles_lit_les_commentaires_doubles_diese() -> None:
     makefile = "aide: ## Affiche l'aide\n\tcmd\nsans_doc:\n\tcmd\nup: secrets ## Démarre\n"
 
     assert extraire_cibles(makefile) == [("aide", "Affiche l'aide"), ("up", "Démarre")]
+
+
+def test_services_web_filtre_par_profil() -> None:
+    env = {"DOMAINE": "demo.localhost", "PORT_HTTP": "80"}
+    core = services_web(env)
+    tous = services_web(env, profils=("core", "streaming"))
+
+    assert {service.profil for service in core} == {"core"}
+    assert {service.profil for service in tous} == {"core", "streaming"}
+    assert {service.sous_domaine for service in core} <= {service.sous_domaine for service in tous}
+    assert "redpanda" in {service.sous_domaine for service in tous}
+
+
+def test_substituer_variables(monkeypatch) -> None:
+    monkeypatch.setenv("PG_MDP_DEBEZIUM", "secret")
+    monkeypatch.delenv("ABSENTE", raising=False)
+
+    assert substituer_variables('"password": "${PG_MDP_DEBEZIUM}"') == '"password": "secret"'
+    with pytest.raises(RuntimeError, match="ABSENTE"):
+        substituer_variables("${ABSENTE}")

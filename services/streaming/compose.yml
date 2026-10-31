@@ -1,0 +1,83 @@
+# ------------------------------------------------------------------------------
+# Streaming — simulateur IoT et traitement Bytewax (profil streaming)
+#
+# simulateur : rejoue les débits journaliers Hub'Eau (brut.hydrometrie_observations)
+#              comme des mesures « capteur » toutes les N secondes, avec du bruit
+#              et une anomalie injectée périodiquement → topic mesures.debit.
+# bytewax    : consomme mesures.debit, calcule la moyenne glissante 15 min par
+#              station, détecte les écarts anormaux → Timescale
+#              (brut.mesures_debit_temps_reel, brut.anomalies_debit) et topic
+#              anomalies.debit.
+# ------------------------------------------------------------------------------
+x-streaming-commun: &streaming-commun
+  build:
+    context: .
+    dockerfile: services/streaming/Dockerfile
+  image: terradata/streaming:latest
+  profiles: ["streaming"]
+  depends_on:
+    redpanda-init:
+      condition: service_completed_successfully
+    postgresql:
+      condition: service_healthy
+  environment: &streaming-env
+    TZ: ${TZ}
+    KAFKA_BROKERS: redpanda:9092
+    KAFKA_UTILISATEUR: applicatif
+    KAFKA_MDP: ${REDPANDA_APPLICATIF_MDP}
+    ANALYTIC_URL: postgresql://streaming:${PG_MDP_STREAMING}@postgresql:5432/analytic
+  volumes:
+    - ./streaming:/opt/streaming:ro
+  networks:
+    - terradata-net
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  simulateur:
+    <<: *streaming-commun
+    container_name: terradata-simulateur
+    environment:
+      <<: *streaming-env
+      SIMULATEUR_INTERVALLE_SECONDES: ${SIMULATEUR_INTERVALLE_SECONDES:-2}
+      SIMULATEUR_ANOMALIE_TOUS_LES: ${SIMULATEUR_ANOMALIE_TOUS_LES:-40}
+      SIMULATEUR_NB_STATIONS: ${SIMULATEUR_NB_STATIONS:-6}
+    command: ["python", "-X", "utf8", "simulateur.py"]
+    depends_on:
+      bytewax:
+        condition: service_started
+      redpanda-init:
+        condition: service_completed_successfully
+      postgresql:
+        condition: service_healthy
+    healthcheck:
+      # Le simulateur touche ce fichier à chaque envoi réussi.
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/dernier_envoi 2>/dev/null || echo 0) )) -lt 60"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    mem_limit: 192m
+    cpus: 0.25
+
+  bytewax:
+    <<: *streaming-commun
+    container_name: terradata-bytewax
+    environment:
+      <<: *streaming-env
+      FENETRE_MINUTES: "15"
+      SEUIL_ANOMALIE: "0.5"
+      MIN_POINTS_FENETRE: "5"
+    command: ["python", "-X", "utf8", "-m", "bytewax.run", "traitement_debits:flux"]
+    healthcheck:
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/dernier_traitement 2>/dev/null || echo 0) )) -lt 120"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 384m
+    cpus: 0.5

@@ -11,7 +11,7 @@ from datetime import date, timedelta
 import polars as pl
 from prefect import flow, get_run_logger, task
 
-from outils.chargement import convertir_en_hypertable, ecrire_table
+from outils.chargement import convertir_en_hypertable, deposer_dans_le_lac, ecrire_table
 from outils.telechargement import parcourir_pages_hubeau
 
 URL_STATIONS = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/stations"
@@ -99,10 +99,12 @@ def ingestion_hydrometrie(departements: list[str] | None = None, nb_jours: int =
     date_debut = date.today() - timedelta(days=nb_jours)
 
     stations = pl.concat([telecharger_stations(departement) for departement in departements])
+    deposer_dans_le_lac(stations, "hydrometrie_stations")
     nb_stations = ecrire_table(stations, "brut", "hydrometrie_stations")
 
     lots = decouper(stations["code_station"].to_list(), STATIONS_PAR_APPEL)
     observations = pl.concat([telecharger_observations(lot, date_debut) for lot in lots])
+    deposer_dans_le_lac(observations, "hydrometrie_observations")
     nb_observations = ecrire_table(observations, "brut", "hydrometrie_observations")
     convertir_en_hypertable("brut", "hydrometrie_observations", "date_obs")
 

@@ -39,6 +39,11 @@ creer_role superset        "$PG_MDP_SUPERSET"
 creer_role keycloak        "$PG_MDP_KEYCLOAK"
 creer_role marquez         "$PG_MDP_MARQUEZ"
 creer_role nifi_registry   "$PG_MDP_NIFI_REGISTRY"
+creer_role streaming       "$PG_MDP_STREAMING"
+
+# Debezium lit le WAL : il lui faut l'attribut REPLICATION (pas superuser).
+creer_role debezium        "$PG_MDP_DEBEZIUM"
+psql_super -c 'ALTER ROLE debezium REPLICATION'
 
 echo ">> Bases de métadonnées (une par service)"
 creer_base_dediee prefect        prefect
@@ -62,7 +67,7 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     CREATE SCHEMA rls     AUTHORIZATION dbt;
     CREATE SCHEMA rag     AUTHORIZATION dbt;
 
-    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro;
+    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium;
 
     -- prefect_worker charge les données brutes et les embeddings.
     GRANT USAGE, CREATE ON SCHEMA brut, rag TO prefect_worker;
@@ -70,13 +75,42 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA staging, marts
         GRANT SELECT ON TABLES TO prefect_worker;
 
+    -- streaming (Bytewax, simulateur) lit les observations et écrit les
+    -- mesures temps réel et les anomalies dans brut.
+    GRANT USAGE, CREATE ON SCHEMA brut TO streaming;
+    ALTER DEFAULT PRIVILEGES FOR ROLE streaming IN SCHEMA brut
+        GRANT SELECT ON TABLES TO dbt, prefect_worker, superset_ro;
+
     -- superset_ro lit les marts et les périmètres RLS ; `brut` est ouvert en
     -- lecture pour l'exploration SQL Lab (les dashboards finaux pointent marts).
     GRANT USAGE ON SCHEMA marts, rls, brut TO superset_ro;
     ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA marts, rls
         GRANT SELECT ON TABLES TO superset_ro;
     ALTER DEFAULT PRIVILEGES FOR ROLE prefect_worker IN SCHEMA brut
-        GRANT SELECT ON TABLES TO dbt, superset_ro;
+        GRANT SELECT ON TABLES TO dbt, superset_ro, streaming;
+
+    -- Schéma `operationnel` : simule la base d'une application métier dont
+    -- les changements sont capturés par Debezium (CDC). La table doit exister
+    -- avant la publication, d'où sa création ici.
+    CREATE SCHEMA operationnel AUTHORIZATION prefect_worker;
+    CREATE TABLE operationnel.interventions (
+        id              bigserial PRIMARY KEY,
+        code_insee      text        NOT NULL,
+        type            text        NOT NULL,
+        statut          text        NOT NULL DEFAULT 'planifiee',
+        description     text,
+        cout_estime_eur numeric(10, 2),
+        cree_le         timestamptz NOT NULL DEFAULT now(),
+        modifie_le      timestamptz NOT NULL DEFAULT now()
+    );
+    ALTER TABLE operationnel.interventions OWNER TO prefect_worker;
+    -- REPLICA IDENTITY FULL : les événements UPDATE/DELETE contiennent la
+    -- ligne complète « avant », pas seulement la clé primaire.
+    ALTER TABLE operationnel.interventions REPLICA IDENTITY FULL;
+    CREATE PUBLICATION debezium_interventions FOR TABLE operationnel.interventions;
+
+    GRANT USAGE ON SCHEMA operationnel TO debezium;
+    GRANT SELECT ON operationnel.interventions TO debezium;
 SQL
 
 echo ">> Initialisation terminée"

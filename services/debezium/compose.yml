@@ -1,0 +1,86 @@
+# ------------------------------------------------------------------------------
+# Debezium (Kafka Connect) — capture des changements PostgreSQL (CDC)
+#
+# Lit la publication `debezium_interventions` (schéma operationnel) via le
+# décodage logique pgoutput et publie chaque INSERT/UPDATE/DELETE dans le topic
+# `cdc.operationnel.interventions` de Redpanda. Le connecteur est enregistré
+# par `debezium-connecteur` à partir de connecteur-interventions.json.
+# ------------------------------------------------------------------------------
+x-jaas: &jaas 'org.apache.kafka.common.security.scram.ScramLoginModule required username="debezium" password="${REDPANDA_DEBEZIUM_MDP}";'
+
+services:
+  debezium:
+    image: quay.io/debezium/connect:${VERSION_DEBEZIUM}
+    container_name: terradata-debezium
+    profiles: ["streaming"]
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      postgresql:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: debezium-terradata
+      CONFIG_STORAGE_TOPIC: connect.terradata.configs
+      OFFSET_STORAGE_TOPIC: connect.terradata.offsets
+      STATUS_STORAGE_TOPIC: connect.terradata.status
+      CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      # Authentification SASL pour le worker Connect et ses producteurs/consommateurs.
+      CONNECT_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      CONNECT_SASL_MECHANISM: SCRAM-SHA-256
+      CONNECT_SASL_JAAS_CONFIG: *jaas
+      CONNECT_PRODUCER_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      CONNECT_PRODUCER_SASL_MECHANISM: SCRAM-SHA-256
+      CONNECT_PRODUCER_SASL_JAAS_CONFIG: *jaas
+      CONNECT_CONSUMER_SECURITY_PROTOCOL: SASL_PLAINTEXT
+      CONNECT_CONSUMER_SASL_MECHANISM: SCRAM-SHA-256
+      CONNECT_CONSUMER_SASL_JAAS_CONFIG: *jaas
+      # Les événements sont du JSON sans schéma embarqué : lisibles dans la Console.
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx768m
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.debezium.rule: Host(`debezium.${DOMAINE}`)
+      traefik.http.services.debezium.loadbalancer.server.port: "8083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/connectors > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    mem_limit: 1g
+    cpus: 1.0
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Enregistre (ou met à jour) le connecteur PostgreSQL puis s'arrête.
+  debezium-connecteur:
+    image: terradata/streaming:latest
+    container_name: terradata-debezium-connecteur
+    profiles: ["streaming"]
+    depends_on:
+      debezium:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      DEBEZIUM_URL: http://debezium:8083
+      PG_MDP_DEBEZIUM: ${PG_MDP_DEBEZIUM}
+    command: ["python", "-X", "utf8", "/opt/debezium/enregistrer_connecteur.py", "/opt/debezium/connecteur-interventions.json"]
+    volumes:
+      - ./services/debezium:/opt/debezium:ro
+    networks:
+      - terradata-net
+    restart: "no"
+    mem_limit: 128m

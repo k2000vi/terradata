@@ -1,0 +1,36 @@
+# ------------------------------------------------------------------------------
+# Redpanda Console v3 — configuration sans secret.
+# Les mots de passe arrivent par variables d'environnement (compose.yml).
+# Pas d'authentification sur la Console (fonction Enterprise) : elle n'est
+# joignable que depuis le poste, via Traefik.
+# ------------------------------------------------------------------------------
+kafka:
+  brokers: ["redpanda:9092"]
+  sasl:
+    enabled: true
+    mechanism: SCRAM-SHA-256
+    impersonateUser: false
+    username: admin
+
+schemaRegistry:
+  enabled: true
+  urls: ["http://redpanda:8081"]
+  authentication:
+    impersonateUser: false
+    basic:
+      username: admin
+
+redpanda:
+  adminApi:
+    enabled: true
+    urls: ["http://redpanda:9644"]
+    authentication:
+      impersonateUser: false
+      basic:
+        username: admin
+
+kafkaConnect:
+  enabled: true
+  clusters:
+    - name: debezium
+      url: http://debezium:8083

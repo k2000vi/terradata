@@ -16,14 +16,14 @@ jobs:
         run: uv sync --group dev
       - name: Ruff (lint et format)
         run: |
-          uv run ruff check scripts flows tests
-          uv run ruff format --check scripts flows tests
+          uv run ruff check scripts flows streaming services/debezium tests
+          uv run ruff format --check scripts flows streaming services/debezium tests
       - name: Tests unitaires
         run: uv run pytest -q
       - name: Valider la configuration Compose
         run: |
           cp .env.example .env
-          docker compose --profile core config --quiet
+          docker compose --profile core --profile streaming config --quiet
 
   demo:
     name: Démarrage du socle et vérification de santé
@@ -44,6 +44,8 @@ jobs:
           docker logs terradata-prefect-worker 2>&1 | grep -q "Schémas accessibles dans analytic : brut, marts, rag, rls, staging"
       - name: Ingérer l'open data (Dordogne)
         run: docker exec terradata-prefect-worker prefect deployment run ingestion-complete/demo --watch
+      - name: Vérifier la zone brute S3 (Parquet + DuckDB)
+        run: docker exec terradata-prefect-worker python -X utf8 -m outils.lac
       - name: dbt build et docs
         run: docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
       - name: Provisionner Superset (dashboards, RLS)

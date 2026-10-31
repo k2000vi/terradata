@@ -1,0 +1,46 @@
+# ------------------------------------------------------------------------------
+# Configuration du nœud Redpanda (node properties).
+# Recopiée dans /etc/redpanda/redpanda.yaml à chaque démarrage par
+# redpanda-preparation. Les propriétés du cluster sont dans bootstrap.yaml.
+# ------------------------------------------------------------------------------
+redpanda:
+  data_directory: /var/lib/redpanda/data
+  developer_mode: false
+
+  rpc_server:
+    address: 0.0.0.0
+    port: 33145
+  advertised_rpc_api:
+    address: redpanda
+    port: 33145
+
+  # Deux listeners Kafka, tous deux authentifiés :
+  # - interne : conteneurs du réseau terradata-net (Prefect, Debezium, Bytewax)
+  # - externe : clients du poste via 127.0.0.1:19092
+  kafka_api:
+    - name: interne
+      address: 0.0.0.0
+      port: 9092
+      authentication_method: sasl
+    - name: externe
+      address: 0.0.0.0
+      port: 19092
+      authentication_method: sasl
+  advertised_kafka_api:
+    - name: interne
+      address: redpanda
+      port: 9092
+    - name: externe
+      address: localhost
+      port: 19092
+
+  admin:
+    - address: 0.0.0.0
+      port: 9644
+
+schema_registry:
+  schema_registry_api:
+    - name: interne
+      address: 0.0.0.0
+      port: 8081
+      authentication_method: http_basic

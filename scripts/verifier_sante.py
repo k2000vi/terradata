@@ -4,6 +4,7 @@ Retourne un code de sortie non nul si au moins un service est en échec, ce qui
 permet d'utiliser le script dans la CI (`make sante`).
 """
 
+import argparse
 import sys
 import urllib.error
 import urllib.request
@@ -39,13 +40,20 @@ def verifier_http(url: str, hote: str) -> tuple[bool, str]:
         return False, f"pas de réponse en {DELAI_SECONDES}s"
 
 
+def profils_demandes() -> tuple[str, ...]:
+    """Lit les profils passés en argument (`--profils core streaming`), défaut `core`."""
+    analyseur = argparse.ArgumentParser(description=__doc__)
+    analyseur.add_argument("--profils", nargs="+", default=["core"], help="profils Compose démarrés")
+    return tuple(analyseur.parse_args().profils)
+
+
 def main() -> None:
     """Teste tous les services et affiche un bilan ; code 1 si un service échoue."""
     env = lire_env()
     domaine = env.get("DOMAINE", "terradata.localhost")
     echecs = 0
     print("\nVérification de santé terradata :\n")
-    for service in services_web(env):
+    for service in services_web(env, profils_demandes()):
         url = url_service(service, env) + service.chemin_sante
         succes, detail = verifier_http(url, f"{service.sous_domaine}.{domaine}")
         etat = "OK " if succes else "KO "

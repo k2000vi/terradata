@@ -7,7 +7,7 @@ Cible : `brut.communes`, une ligne par commune des départements demandés.
 import polars as pl
 from prefect import flow, get_run_logger, task
 
-from outils.chargement import ecrire_table
+from outils.chargement import deposer_dans_le_lac, ecrire_table
 from outils.telechargement import obtenir_json
 
 URL_COMMUNES = "https://geo.api.gouv.fr/departements/{departement}/communes"
@@ -61,7 +61,9 @@ def ingestion_communes(departements: list[str] | None = None) -> int:
     for departement in departements:
         communes.extend(telecharger_communes(departement))
 
-    nb_lignes = ecrire_table(mettre_en_forme(communes), "brut", "communes")
+    df = mettre_en_forme(communes)
+    deposer_dans_le_lac(df, "communes")
+    nb_lignes = ecrire_table(df, "brut", "communes")
     journal.info("brut.communes : %d communes chargées pour %s", nb_lignes, ", ".join(departements))
     return nb_lignes
 

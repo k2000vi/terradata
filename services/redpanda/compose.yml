@@ -1,0 +1,156 @@
+# ------------------------------------------------------------------------------
+# Redpanda — bus d'événements compatible Kafka (ADR 0002)
+#
+# Nœud unique, SASL/SCRAM obligatoire, ACL par compte. La configuration du nœud
+# (redpanda.yaml) et du cluster (bootstrap.yaml) est versionnée dans config/ et
+# recopiée à chaque démarrage : Git reste la source de vérité.
+#
+# Comptes créés par redpanda-init (idempotent) :
+#   admin       superutilisateur (rpk, Console)
+#   debezium    Kafka Connect : topics cdc.* et connect.*
+#   applicatif  Prefect, Bytewax, simulateur : topics mesures.*, lecture cdc.*
+# ------------------------------------------------------------------------------
+x-redpanda-logging: &redpanda-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-rpk-env: &rpk-env
+  TZ: ${TZ}
+  RPK_BROKERS: redpanda:9092
+  RPK_ADMIN_HOSTS: redpanda:9644
+  RPK_SCHEMA_REGISTRY_HOSTS: redpanda:8081
+  RPK_USER: admin
+  RPK_PASS: ${REDPANDA_ADMIN_MDP}
+  RPK_SASL_MECHANISM: SCRAM-SHA-256
+
+services:
+  # Copie la configuration versionnée et fixe les droits (Redpanda tourne en 101).
+  redpanda-preparation:
+    image: alpine:3.20
+    container_name: terradata-redpanda-preparation
+    profiles: ["streaming"]
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /var/lib/redpanda/data /etc/redpanda
+        cp /modele/redpanda.yaml /etc/redpanda/redpanda.yaml
+        cp /modele/bootstrap.yaml /etc/redpanda/.bootstrap.yaml
+        chown -R 101:101 /var/lib/redpanda/data /etc/redpanda
+        chmod 750 /var/lib/redpanda/data /etc/redpanda
+        echo "redpanda-preparation : configuration copiée"
+    volumes:
+      - ./services/redpanda/config/redpanda.yaml:/modele/redpanda.yaml:ro
+      - ./services/redpanda/config/bootstrap.yaml:/modele/bootstrap.yaml:ro
+      - redpanda-donnees:/var/lib/redpanda/data
+      - redpanda-config:/etc/redpanda
+    restart: "no"
+    <<: *redpanda-logging
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:${VERSION_REDPANDA}
+    container_name: terradata-redpanda
+    hostname: redpanda
+    profiles: ["streaming"]
+    depends_on:
+      redpanda-preparation:
+        condition: service_completed_successfully
+    # --overprovisioned : le poste est partagé, pas de cœur réservé.
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --default-log-level=info
+    environment:
+      <<: *rpk-env
+      # Superutilisateur créé au premier démarrage du cluster uniquement.
+      RP_BOOTSTRAP_USER: "admin:${REDPANDA_ADMIN_MDP}:SCRAM-SHA-256"
+      RPK_BROKERS: localhost:9092
+      RPK_ADMIN_HOSTS: localhost:9644
+    volumes:
+      - redpanda-donnees:/var/lib/redpanda/data
+      - redpanda-config:/etc/redpanda
+    ports:
+      # Listener « externe » pour les clients du poste (rpk, kcat, notebooks).
+      - "127.0.0.1:19092:19092"
+    networks:
+      - terradata-net
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -qE 'Healthy:[[:space:]]+true'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    mem_limit: 1536m
+    cpus: 1.0
+    ulimits:
+      nofile: { soft: 65535, hard: 65535 }
+    stop_grace_period: 1m
+    restart: unless-stopped
+    <<: *redpanda-logging
+
+  # Crée topics, comptes et ACL (relançable sans effet de bord).
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:${VERSION_REDPANDA}
+    container_name: terradata-redpanda-init
+    profiles: ["streaming"]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      <<: *rpk-env
+      REDPANDA_DEBEZIUM_MDP: ${REDPANDA_DEBEZIUM_MDP}
+      REDPANDA_APPLICATIF_MDP: ${REDPANDA_APPLICATIF_MDP}
+    entrypoint: ["bash", "/initialiser.sh"]
+    volumes:
+      - ./services/redpanda/initialiser.sh:/initialiser.sh:ro
+    networks:
+      - terradata-net
+    restart: "no"
+    mem_limit: 256m
+    <<: *redpanda-logging
+
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:${VERSION_REDPANDA_CONSOLE}
+    container_name: terradata-redpanda-console
+    profiles: ["streaming"]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      CONFIG_FILEPATH: /etc/console/console.yaml
+      KAFKA_SASL_PASSWORD: ${REDPANDA_ADMIN_MDP}
+      SCHEMAREGISTRY_AUTHENTICATION_BASIC_PASSWORD: ${REDPANDA_ADMIN_MDP}
+      REDPANDA_ADMINAPI_AUTHENTICATION_BASIC_PASSWORD: ${REDPANDA_ADMIN_MDP}
+    volumes:
+      - ./services/redpanda/config/console.yaml:/etc/console/console.yaml:ro
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.redpanda.rule: Host(`redpanda.${DOMAINE}`)
+      traefik.http.services.redpanda.loadbalancer.server.port: "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/admin/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+    cpus: 0.25
+    restart: unless-stopped
+    <<: *redpanda-logging
+
+volumes:
+  redpanda-donnees:
+    name: terradata-redpanda-donnees
+  redpanda-config:
+    name: terradata-redpanda-config

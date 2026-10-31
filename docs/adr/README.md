@@ -6,7 +6,7 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | N° | Titre | Statut |
 |---|---|---|
 | [0001](0001-compose-plutot-que-kubernetes.md) | Docker Compose plutôt que Kubernetes, k3s ou Swarm | accepté |
-| 0002 | Redpanda plutôt que Kafka, et quand un bus est justifié | à rédiger |
+| [0002](0002-redpanda-et-usage-du-bus.md) | Redpanda plutôt que Kafka, et quand un bus est justifié | accepté |
 | 0003 | dbt + DuckDB plutôt que Spark | à rédiger |
 | 0004 | Polars plutôt que Dask ou pandas | à rédiger |
 | 0005 | Prefect plutôt qu'Airflow ou Dagster | à rédiger |
@@ -19,3 +19,5 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | 0012 | sops/age plutôt que Vault | à rédiger |
 | [0013](0013-instance-postgresql-unique.md) | Une instance PostgreSQL unique, une base par service | accepté |
 | [0014](0014-compose-include-par-service.md) | Un `compose.yml` par service, assemblés par `include` | accepté |
+| [0015](0015-rustfs-plutot-que-minio.md) | RustFS plutôt que MinIO pour la zone brute S3 | accepté |
+| [0016](0016-nifi-reporte.md) | NiFi reporté : Prefect + Polars couvrent l'ingestion | accepté |

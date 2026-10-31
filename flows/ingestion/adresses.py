@@ -8,7 +8,7 @@ Cible : `brut.adresses`.
 import polars as pl
 from prefect import flow, get_run_logger, task
 
-from outils.chargement import ecrire_table
+from outils.chargement import deposer_dans_le_lac, ecrire_table
 from outils.telechargement import telecharger_fichier
 
 URL_BAN = "https://adresse.data.gouv.fr/data/ban/adresses/latest/csv/adresses-{departement}.csv.gz"
@@ -63,7 +63,9 @@ def ingestion_adresses(departements: list[str] | None = None, forcer_telechargem
     departements = departements or ["24"]
 
     tables = [lire_ban(telecharger_ban(departement, forcer_telechargement)) for departement in departements]
-    nb_lignes = ecrire_table(pl.concat(tables), "brut", "adresses")
+    df = pl.concat(tables)
+    deposer_dans_le_lac(df, "adresses")
+    nb_lignes = ecrire_table(df, "brut", "adresses")
     journal.info("brut.adresses : %d adresses chargées pour %s", nb_lignes, ", ".join(departements))
     return nb_lignes
 

@@ -23,6 +23,8 @@ services:
       PG_MDP_KEYCLOAK: ${PG_MDP_KEYCLOAK}
       PG_MDP_MARQUEZ: ${PG_MDP_MARQUEZ}
       PG_MDP_NIFI_REGISTRY: ${PG_MDP_NIFI_REGISTRY}
+      PG_MDP_STREAMING: ${PG_MDP_STREAMING}
+      PG_MDP_DEBEZIUM: ${PG_MDP_DEBEZIUM}
     command:
       - postgres
       - -c

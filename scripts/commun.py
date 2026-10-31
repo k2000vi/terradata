@@ -38,25 +38,33 @@ class ServiceWeb:
     sous_domaine: str
     chemin_sante: str
     identifiants: str = ""
+    profil: str = "core"
 
 
-def services_web(env: dict[str, str]) -> list[ServiceWeb]:
-    """Retourne les services web du profil `core` avec leurs identifiants de démo.
+def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> list[ServiceWeb]:
+    """Retourne les services web des profils demandés avec leurs identifiants de démo.
 
     Args:
         env: Variables lues dans `.env`.
+        profils: Profils Compose démarrés (`core`, `streaming`…).
 
     Returns:
         Liste des services, dans l'ordre d'affichage souhaité.
     """
     admin = env.get("SUPERSET_ADMIN_UTILISATEUR", "admin")
     mdp = env.get("SUPERSET_ADMIN_MDP", "(voir .env)")
-    return [
+    s3 = f"{env.get('S3_CLE_ACCES', 'terradata')} / {env.get('S3_CLE_SECRETE', '(voir .env)')}"
+    tous = [
         ServiceWeb("Traefik (dashboard)", "traefik", "/api/overview"),
         ServiceWeb("Prefect (orchestration)", "prefect", "/api/health"),
         ServiceWeb("Superset (dataviz)", "superset", "/health", f"{admin} / {mdp}"),
         ServiceWeb("dbt docs (catalogue)", "docs", "/sante"),
+        ServiceWeb("RustFS (console S3)", "rustfs", "/rustfs/console/health", s3),
+        ServiceWeb("RustFS (API S3)", "s3", "/health"),
+        ServiceWeb("Redpanda Console (topics)", "redpanda", "/admin/health", profil="streaming"),
+        ServiceWeb("Debezium (API Connect)", "debezium", "/connectors", profil="streaming"),
     ]
+    return [service for service in tous if service.profil in profils]
 
 
 def url_service(service: ServiceWeb, env: dict[str, str]) -> str:

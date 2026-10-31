@@ -63,6 +63,8 @@ services:
     depends_on:
       prefect-server:
         condition: service_healthy
+      rustfs:
+        condition: service_healthy
     environment:
       <<: *prefect-env
       # Le worker se connecte à `analytic` avec un rôle d'écriture limité aux
@@ -75,7 +77,22 @@ services:
       DBT_PROFILES_DIR: /opt/prefect/dbt
       DBT_PROJECT_DIR: /opt/prefect/dbt
       DBT_PG_MDP: ${PG_MDP_DBT}
-    command: prefect worker start --pool demo --type process
+      # Zone brute S3 (RustFS) : copie Parquet de chaque source ingérée.
+      S3_ENDPOINT: http://rustfs:9000
+      S3_CLE_ACCES: ${S3_CLE_ACCES}
+      S3_CLE_SECRETE: ${S3_CLE_SECRETE}
+      S3_BUCKET_BRUT: ${S3_BUCKET_BRUT:-brut}
+      # Redpanda (profil streaming) : flows CDC. Sans ce profil, les flows
+      # concernés échouent avec un message explicite, le reste fonctionne.
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_UTILISATEUR: applicatif
+      KAFKA_MDP: ${REDPANDA_APPLICATIF_MDP}
+    # Enregistre d'abord les déploiements de flows/prefect.yaml (idempotent), puis
+    # démarre le worker. Un conteneur one-shot séparé ferait échouer `up --wait`
+    # (Compose considère tout conteneur arrêté comme une erreur).
+    command: >
+      sh -c "prefect --no-prompt deploy --all
+      && exec prefect worker start --pool demo --type process"
     volumes:
       - ./flows:/opt/prefect/flows:ro
       - ./donnees:/opt/prefect/donnees
@@ -89,21 +106,6 @@ services:
       start_period: 40s
     mem_limit: 1g
     cpus: 1.0
-
-  # Enregistre les déploiements décrits dans flows/prefect.yaml puis s'arrête.
-  prefect-deploiement:
-    <<: *prefect-commun
-    image: terradata/prefect-worker:${VERSION_PREFECT}
-    container_name: terradata-prefect-deploiement
-    depends_on:
-      prefect-worker:
-        condition: service_healthy
-    command: prefect --no-prompt deploy --all
-    volumes:
-      - ./flows:/opt/prefect/flows:ro
-    working_dir: /opt/prefect/flows
-    restart: "no"
-    mem_limit: 512m
 
 volumes:
   prefect-home:

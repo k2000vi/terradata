@@ -1,4 +1,4 @@
-# Déploiements Prefect de terradata (appliqués par le conteneur prefect-deploiement
+# Déploiements Prefect de terradata (appliqués au démarrage du worker
 # avec `prefect deploy --all`). Le code est déjà monté dans le worker : l'étape
 # `pull` se contente de se placer dans le bon dossier.
 name: terradata
@@ -62,3 +62,22 @@ deployments:
     work_pool:
       name: demo
     tags: ["demo", "transformation"]
+
+  - name: demo
+    description: Simule une application métier - insère, modifie et supprime des interventions (événements CDC).
+    entrypoint: cdc/simuler_interventions.py:simuler_interventions
+    parameters:
+      nb_interventions: 5
+    work_pool:
+      name: demo
+    tags: ["demo", "cdc"]
+
+  - name: demo
+    description: Lit le topic cdc.operationnel.interventions et historise les événements dans brut.
+    entrypoint: cdc/consommer_interventions.py:consommer_interventions
+    parameters:
+      silence_secondes: 10
+      duree_max_secondes: 120
+    work_pool:
+      name: demo
+    tags: ["demo", "cdc"]

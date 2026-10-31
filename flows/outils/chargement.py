@@ -8,6 +8,7 @@ import os
 
 import polars as pl
 import psycopg
+from prefect import get_run_logger, task
 
 
 def url_analytic() -> str:
@@ -40,6 +41,29 @@ def ecrire_table(df: pl.DataFrame, schema: str, table: str) -> int:
         f"{schema}.{table}", connection=url_analytic(), if_table_exists="replace", engine="adbc"
     )
     return df.height
+
+
+@task(retries=2, retry_delay_seconds=5)
+def deposer_dans_le_lac(df: pl.DataFrame, source: str) -> str:
+    """Archive la source telle que téléchargée dans la zone brute S3 (Parquet).
+
+    Appelé avant l'écriture en base : si PostgreSQL est perdu, le lac permet de
+    rejouer sans retélécharger. Si RustFS est indisponible, la tâche échoue
+    après deux relances et bloque l'ingestion : la zone brute est obligatoire.
+
+    Args:
+        df: Données brutes.
+        source: Nom de la source (dossier racine dans le bucket).
+
+    Returns:
+        URI S3 de l'objet écrit.
+    """
+    # Import local : boto3 n'est installé que dans le worker, pas sur le poste de dev.
+    from outils.lac import archiver_parquet
+
+    uri = archiver_parquet(df, source)
+    get_run_logger().info("Zone brute : %s (%d lignes)", uri, df.height)
+    return uri
 
 
 def executer_sql(requete: str, parametres: tuple = ()) -> None:
