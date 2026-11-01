@@ -12,9 +12,57 @@ Chaque jalon laisse la plateforme dans un état démarrable et testé.
 | J6 — Observabilité & IA | Prometheus (11 cibles, règles d'alerte), Alertmanager → ntfy, Loki + Alloy (logs de tous les conteneurs, secrets masqués), Grafana en OIDC (4 tableaux de bord provisionnés) ; Ollama CPU (ge-m3, qwen3:4b-instruct), RAG pgvector sur la documentation, flow diagnostic-incident déclenché à l'échec d'un flow (artefact + alerte) ; ADR 0009/0010 ; make demo-observabilite, make demo-ia, make demo-incident | ✅ |
 | J7 — Agent conversationnel MCP | Quatre serveurs MCP maison (PostgreSQL lecture seule, dbt, Prefect, Superset ; 14 outils) montés dans un seul service `mcp` ; boucle d'agent testable sans modèle (Ollama qwen3:4b-instruct, appel d'outils natif) ; interface Chainlit en OIDC Keycloak (groupes `administrateurs`/`territoires`), étapes d'outils visibles, confirmation obligatoire pour la seule action (`lancer_deploiement`, liste blanche) ; CLI `python -m assistant.cli` ; ADR 0017 ; make demo-assistant | ✅ |
 | J8 — Catalogue (optionnel) | OpenMetadata 2.0 + OpenSearch en profil `catalogue` (≈ 3,5 Go, désactivé par défaut) ; base `openmetadata` sur l'instance PostgreSQL partagée ; ingestion **sans Airflow** (conteneur one-shot : PostgreSQL puis artefacts dbt → descriptions, tests, lineage) ; UI derrière le SSO ; Marquez conservé pour le lineage d'exécution ([ADR 0018](adr/0018-openmetadata-profil-catalogue.md)) ; `make demo-catalogue` | ✅ |
-| J9 — Déploiement 3 VM | Même code, deuxième cible : trois VM VirtualBox créées par Vagrant et configurées par Ansible (voir détail ci-dessous) ; Redpanda en cluster 3 nœuds ; exemple Terraform Proxmox non testé ; ADR 0019 ; `make vm-up`, `make vm-detruire` | à faire |
+| J9 — Agents de construction | Trois agents spécialisés orchestrés par un chef de projet : **ingestion** (génère un flow Prefect depuis une URL open data), **modélisation** (génère staging + mart dbt avec `schema.yml` et tests), **restitution** (génère dataset + dashboard Superset) ; contrat de données entre agents ; sortie sous forme de **proposition** (branche git + rapport) jamais exécutée sans validation humaine ; jeu d'évaluation sur 3 sources ; ADR 0019 ; `make demo-construire` (voir détail ci-dessous) | à faire |
+| J10 — Déploiement 3 VM | Même code, deuxième cible : trois VM VirtualBox créées par Vagrant et configurées par Ansible (voir détail ci-dessous) ; Redpanda en cluster 3 nœuds ; exemple Terraform Proxmox non testé ; ADR 0020 ; `make vm-up`, `make vm-detruire` | à faire |
 
-## Détail du jalon J9
+## Détail du jalon J9 — Agents de construction
+
+Objectif : passer d'un assistant qui **répond** (J7 : 13 outils de lecture, 1 action) à des
+agents qui **produisent** un pipeline complet — flow d'ingestion, modèles dbt, dashboard — à
+partir d'une simple description (« ingère les stations de qualité de l'air d'Hub'Eau et montre
+la concentration moyenne par commune »). Le résultat est une **proposition** que l'humain
+relit, jamais une exécution directe.
+
+### Principes
+
+| Principe | Traduction concrète |
+|---|---|
+| Humain dans la boucle | Les agents écrivent dans une branche `agent/<sujet>` du dépôt monté dans le conteneur, plus un rapport Markdown. Rien ne tourne (`prefect deploy`, `dbt run`, API Superset) tant que l'humain n'a pas lancé `make construire-appliquer`. |
+| Un agent = un périmètre | Chaque agent n'a que **ses** outils d'écriture ; aucun ne voit le système de fichiers entier. Même liste blanche et annotations `readOnlyHint=false` que `lancer_deploiement` (ADR 0017). |
+| Contrat de données explicite | Un fichier `contrat.yml` (source, schéma typé, clé, fréquence, licence) produit par l'agent ingestion, lu par l'agent dbt, lui-même produisant un `schema.yml` lu par l'agent Superset. Les agents ne se parlent **que** par ces fichiers. |
+| Réutiliser, pas réinventer | Les agents instancient les patrons existants : `flows/ingestion/hydrometrie.py` comme gabarit de flow, `stg_*.sql` / `fct_*.sql` comme gabarits dbt, `scripts/superset_provisionner.py` comme bibliothèque de graphiques. |
+| Mesurable | Un jeu d'évaluation de 3 sources open data (hors de celles déjà ingérées) ; critère de succès = `dbt build` vert + dashboard rendu + rapport cohérent. Score affiché par `make construire-evaluer`. |
+
+### Étapes
+
+| # | Étape | Touche l'existant ? | Validation |
+|---|---|---|---|
+| 1 | **Contrat de données** : schéma Pydantic `ContratDonnees` (source, colonnes typées, clé, grain temporel, territoire), sérialisé en `contrat.yml` ; tests unitaires | Non (nouveau module `assistant/construction/`) | pytest |
+| 2 | **Outils d'écriture MCP** sous liste blanche : `ecrire_fichier_proposition` (uniquement sous `propositions/<sujet>/`), `creer_branche_proposition`, `valider_sql_dbt` (`dbt parse` + `dbt compile` à blanc), `valider_flow` (import Python + `prefect deployment build --dry`), `previsualiser_dashboard` (rendu JSON sans création) | `assistant/serveurs_mcp/` : nouveaux outils, aucun existant modifié | pytest sans modèle (comme J7) |
+| 3 | **Agent ingestion** : URL ou description → inspection de la source (HEAD, échantillon, détection CSV/JSON/GeoJSON/API paginée) → `contrat.yml` + `flows/ingestion/<source>.py` sur le patron Polars → `brut` + Parquet S3 + enregistrement du déploiement | Non | flow généré pour les 3 sources d'évaluation passe `valider_flow` |
+| 4 | **Agent modélisation** : `contrat.yml` → `stg_<source>.sql`, `fct_`/`dim_` adapté au grain, `schema.yml` avec tests génériques (`not_null`, `unique`, `accepted_values`, `relationships` vers `dim_commune` si un code INSEE est détecté) et descriptions en français | Non | `valider_sql_dbt` vert ; après application humaine, `dbt build` vert |
+| 5 | **Agent restitution** : `schema.yml` + `contrat.yml` → dataset Superset, 3 graphiques (total, courbe si grain temporel, tableau ou carte si géo), dashboard, règle RLS si colonne territoire | Non | `previsualiser_dashboard` ; après application, dashboard visible pour `demo_perigueux` filtré |
+| 6 | **Chef de projet** : agent d'orchestration qui enchaîne les trois, gère les reprises (un agent échoue → relance avec le message d'erreur, 3 essais max), produit `propositions/<sujet>/RAPPORT.md` (ce qui a été généré, tests prévus, ce qui reste à décider) | `assistant/agent.py` : généralisation de la boucle en classe réutilisable | parcours complet sur une source en CLI |
+| 7 | **Application humaine** : `make construire SUJET="…"` (génère), `make construire-revoir` (affiche le diff et le rapport), `make construire-appliquer` (merge dans la branche courante, `prefect deploy`, `dbt build`, provisionnement Superset), `make construire-rejeter` | Makefile | parcours complet |
+| 8 | **Modèle** : `qwen3:4b-instruct` suffit pour le chef de projet et la restitution ; la génération SQL/Python passe sur `qwen2.5-coder:7b` (≈ 5 Go, CPU acceptable) sélectionné par agent via `.env` ; option `MODELE_FOURNISSEUR=openai-compatible` pour une API externe **sans jamais envoyer de données**, seulement le contrat | `services/ollama/` : second modèle téléchargé au premier `make demo-construire` | comparaison des scores d'évaluation entre modèles, consignée dans l'ADR |
+| 9 | **Évaluation** : `evaluation/sources.yml` (3 sources open data sans clé : qualité de l'air, stations de recharge IRVE, résultats d'élections par commune, à confirmer) ; `make construire-evaluer` rejoue les 3 et affiche un tableau (flow valide, dbt vert, dashboard rendu, durée, tokens) | Non | les 3 passent avec `qwen2.5-coder:7b` |
+| 10 | Interface Chainlit : onglet « Construire » avec les étapes de chaque agent visibles et le bouton **Appliquer** réservé au groupe `administrateurs` ; ADR 0019 ; README (section « Construire un pipeline en une phrase ») ; module 20 bis du cours | `services/assistant/` | parcours navigateur, pytest, ruff, CI |
+
+### Ce que le jalon ne fait pas
+
+- Pas d'exécution autonome : aucun agent ne modifie PostgreSQL, Prefect ou Superset sans
+  `make construire-appliquer` lancé par un humain. C'est une position assumée et documentée.
+- Pas de sources authentifiées ni de scraping : open data avec licence explicite uniquement.
+- Pas de fine-tuning : les gabarits et le contrat remplacent l'entraînement.
+- Pas de garantie de qualité métier : l'agent produit des tests techniques, l'humain ajoute
+  les règles métier.
+
+### Prérequis
+
+Profil `ia` fonctionnel (J6/J7), ≈ 5 Go de disque pour le second modèle, 16 Go de RAM Docker
+(le profil `catalogue` doit être éteint pendant `make demo-construire`).
+
+## Détail du jalon J10 — Déploiement 3 VM
 
 Objectif : prouver que la plateforme n'est pas liée au poste de développement. Le dépôt reste
 unique ; `make demo` sur Docker Desktop continue de fonctionner à l'identique.
@@ -29,7 +77,7 @@ unique ; `make demo` sur Docker Desktop continue de fonctionner à l'identique.
 | 4 | Redpanda en cluster : un broker par VM, facteur de réplication 3 ; Debezium et Bytewax pointent vers les trois | `services/redpanda/compose.yml` (variables de seed) | arrêt d'une VM pendant `make demo-stream` : le flux continue |
 | 5 | Accès depuis le poste : ligne `hosts` pour `*.terradata.local` → VM 1 (ou `curl -H Host:`), SSO Keycloak, Superset, Grafana | Non | parcours navigateur |
 | 6 | `deploiement/terraform-proxmox/` : exemple documenté **non testé** (pas d'hyperviseur disponible) | Non | `terraform validate` |
-| 7 | Doc `docs/deploiement.md` (schéma, prérequis, commandes, périmètre assumé : pas de durcissement OS, pare-feu, sauvegarde, HA), ADR 0019, Makefile, CI (`vagrant validate`, `ansible-lint`) | Non | revue |
+| 7 | Doc `docs/deploiement.md` (schéma, prérequis, commandes, périmètre assumé : pas de durcissement OS, pare-feu, sauvegarde, HA), ADR 0020, Makefile, CI (`vagrant validate`, `ansible-lint`) | Non | revue |
 
 ### Répartition cible
 
