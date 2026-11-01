@@ -23,11 +23,20 @@ def url_analytic() -> str:
     return url
 
 
-def ecrire_table(df: pl.DataFrame, schema: str, table: str) -> int:
-    """Remplace une table PostgreSQL par le contenu d'un DataFrame.
+def table_existe(schema: str, table: str) -> bool:
+    """Indique si la table existe déjà dans la base analytique."""
+    with psycopg.connect(url_analytic()) as connexion:
+        resultat = connexion.execute("SELECT to_regclass(%s) IS NOT NULL", (f"{schema}.{table}",)).fetchone()
+    return bool(resultat and resultat[0])
 
-    `replace` est volontaire pour la couche `brut` : on recharge la source
-    entière, c'est dbt qui gère l'historisation en aval.
+
+def ecrire_table(df: pl.DataFrame, schema: str, table: str) -> int:
+    """Remplace le contenu d'une table PostgreSQL par celui d'un DataFrame.
+
+    La couche `brut` est rechargée en entier à chaque run ; c'est dbt qui gère
+    l'historisation en aval. Si la table existe, elle est vidée puis remplie
+    (un DROP échouerait : les vues `staging` de dbt en dépendent). Sinon elle
+    est créée d'après le schéma du DataFrame.
 
     Args:
         df: Données à écrire.
@@ -37,9 +46,10 @@ def ecrire_table(df: pl.DataFrame, schema: str, table: str) -> int:
     Returns:
         Nombre de lignes écrites.
     """
-    df.write_database(
-        f"{schema}.{table}", connection=url_analytic(), if_table_exists="replace", engine="adbc"
-    )
+    mode = "append" if table_existe(schema, table) else "replace"
+    if mode == "append":
+        executer_sql(f'TRUNCATE TABLE "{schema}"."{table}"')
+    df.write_database(f"{schema}.{table}", connection=url_analytic(), if_table_exists=mode, engine="adbc")
     return df.height
 
 

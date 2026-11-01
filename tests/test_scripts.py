@@ -2,12 +2,16 @@
 
 from pathlib import Path
 
+import polars as pl
 import pytest
 from enregistrer_connecteur import substituer_variables
+from preparer_realm import substituer_variables as substituer_variables_realm
 
 from afficher_aide import extraire_cibles
-from commun import ServiceWeb, lire_env, services_web, url_service
+from commun import ServiceWeb, lire_env, services_web, url_service, url_service_simple
 from generer_env import MARQUEUR, remplacer_marqueurs
+from outils.lineage import dataset_http, dataset_postgres, dataset_s3
+from verifier_sante import est_redirection_sso
 
 
 def test_remplacer_marqueurs_remplace_tout_et_differemment() -> None:
@@ -67,3 +71,50 @@ def test_substituer_variables(monkeypatch) -> None:
     assert substituer_variables('"password": "${PG_MDP_DEBEZIUM}"') == '"password": "secret"'
     with pytest.raises(RuntimeError, match="ABSENTE"):
         substituer_variables("${ABSENTE}")
+
+
+def test_services_web_profil_gouvernance_et_url_simple() -> None:
+    env = {"DOMAINE": "demo.localhost", "PORT_HTTP": "8080"}
+    sous_domaines = {s.sous_domaine for s in services_web(env, profils=("core", "gouvernance"))}
+
+    assert {"auth", "sso", "lineage"} <= sous_domaines
+    assert url_service_simple("lineage", env) == "http://lineage.demo.localhost:8080"
+
+
+def test_substituer_variables_realm_echappe_json_et_tolere_suffixe_port() -> None:
+    gabarit = '{"mdp": "${KEYCLOAK_DEMO_MDP}", "url": "http://x${SUFFIXE_PORT}"}'
+    rendu = substituer_variables_realm(gabarit, {"KEYCLOAK_DEMO_MDP": 'a"b'})
+
+    assert rendu == '{"mdp": "a\\"b", "url": "http://x"}'
+    with pytest.raises(KeyError, match="KEYCLOAK_DEMO_MDP"):
+        substituer_variables_realm(gabarit, {})
+
+
+def test_est_redirection_sso() -> None:
+    import email.message
+    import urllib.error
+
+    def erreur(code: int, destination: str) -> urllib.error.HTTPError:
+        entetes = email.message.Message()
+        entetes["Location"] = destination
+        return urllib.error.HTTPError("http://x", code, "", entetes, None)
+
+    assert est_redirection_sso(erreur(302, "http://sso.demo.localhost/oauth2/sign_in?rd=x"))
+    assert est_redirection_sso(
+        erreur(302, "http://auth.demo.localhost/realms/terradata/protocol/openid-connect/auth")
+    )
+    assert not est_redirection_sso(erreur(302, "http://demo.localhost/login"))
+    assert not est_redirection_sso(erreur(404, "http://x/oauth2/"))
+
+
+def test_datasets_openlineage_suivent_la_convention_dbt() -> None:
+    pg = dataset_postgres("brut", "communes", pl.Schema({"code_insee": pl.String, "population": pl.Int64}))
+    assert pg["namespace"] == "postgres://postgresql:5432"
+    assert pg["name"] == "analytic.brut.communes"
+    assert pg["colonnes"] == [("code_insee", "String"), ("population", "Int64")]
+
+    s3 = dataset_s3("s3://terradata-brut/communes/2025/communes.parquet")
+    assert s3 == {"namespace": "s3://terradata-brut", "name": "communes/2025/communes.parquet"}
+
+    http = dataset_http("https://geo.api.gouv.fr/departements/24/communes?fields=nom")
+    assert http == {"namespace": "https://geo.api.gouv.fr", "name": "/departements/24/communes"}

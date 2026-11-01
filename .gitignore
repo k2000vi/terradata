@@ -2,8 +2,10 @@
 .env
 *.env
 !.env.example
-secrets/*.yaml
+secrets/*
+!secrets/README.md
 !secrets/*.enc.yaml
+!secrets/*.enc.env
 
 # Python
 __pycache__/

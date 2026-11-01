@@ -49,6 +49,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.debezium.rule: Host(`debezium.${DOMAINE}`)
+      traefik.http.routers.debezium.middlewares: sso@docker
       traefik.http.services.debezium.loadbalancer.server.port: "8083"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/connectors > /dev/null || exit 1"]

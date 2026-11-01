@@ -1,0 +1,6 @@
+# Règles de chiffrement sops : tout fichier `secrets/*.enc.*` est chiffré avec age.
+# La clé publique (destinataire) est lue dans la variable SOPS_AGE_RECIPIENTS par
+# scripts/secrets_sops.py ; ce fichier ne contient donc aucune clé en dur.
+# Voir secrets/README.md.
+creation_rules:
+  - path_regex: secrets/.*\.enc\.(env|yaml|yml|json)$

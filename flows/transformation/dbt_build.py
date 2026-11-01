@@ -1,8 +1,10 @@
-"""Transformation dbt : `dbt build` (seeds, modèles, tests) puis `dbt docs generate`.
+"""Transformation dbt : `dbt deps`, `dbt build` (seeds, modèles, tests) puis `dbt docs generate`.
 
 Le projet dbt est monté dans le worker (`/opt/prefect/dbt`) et sa connexion est
 définie par les variables d'environnement `DBT_*` du conteneur. Le flow publie
 un artefact Markdown avec le détail des modèles et tests dans l'UI Prefect.
+Si `OPENLINEAGE_URL` est défini (profil `gouvernance`), le build passe par `dbt-ol`
+qui publie le lineage de chaque modèle dans Marquez.
 """
 
 import json
@@ -13,16 +15,28 @@ from pathlib import Path
 from prefect import flow, get_run_logger, task
 from prefect.artifacts import create_markdown_artifact
 
+from outils.lineage import lineage_actif
+
 DOSSIER_PROJET = Path(os.environ.get("DBT_PROJECT_DIR", "/opt/prefect/dbt"))
 ETATS_EN_ECHEC = {"error", "fail", "runtime error"}
 
 
+def executable_dbt(avec_lineage: bool) -> str:
+    """Choisit `dbt-ol` (wrapper OpenLineage) quand Marquez est joignable, sinon `dbt`.
+
+    `dbt-ol` lance dbt puis publie vers `OPENLINEAGE_URL` un événement par modèle
+    (entrées/sorties, colonnes, tests). Sans Marquez, dbt est utilisé tel quel.
+    """
+    return "dbt-ol" if avec_lineage and lineage_actif() else "dbt"
+
+
 @task(retries=0)
-def executer_dbt(arguments: list[str]) -> int:
+def executer_dbt(arguments: list[str], avec_lineage: bool = False) -> int:
     """Lance une commande dbt dans le dossier du projet et relaie sa sortie dans les logs.
 
     Args:
         arguments: Arguments après `dbt` (ex. ["build", "--select", "marts"]).
+        avec_lineage: Utilise `dbt-ol` si `OPENLINEAGE_URL` est défini (build uniquement).
 
     Returns:
         Code de retour de dbt (0 = succès, 1 = tests ou modèles en échec).
@@ -31,13 +45,14 @@ def executer_dbt(arguments: list[str]) -> int:
         RuntimeError: si dbt est introuvable ou renvoie un code inattendu (≥ 2).
     """
     journal = get_run_logger()
-    commande = ["dbt", "--no-use-colors", *arguments]
+    executable = executable_dbt(avec_lineage)
+    commande = [executable, "--no-use-colors", *arguments]
     journal.info("Commande : %s (dans %s)", " ".join(commande), DOSSIER_PROJET)
     try:
         processus = subprocess.run(commande, cwd=DOSSIER_PROJET, capture_output=True, text=True, check=False)
     except FileNotFoundError:
         raise RuntimeError(
-            "dbt est introuvable dans l'image du worker (voir services/prefect/requirements.txt)"
+            f"{executable} est introuvable dans l'image du worker (voir services/prefect/requirements.txt)"
         ) from None
 
     for ligne in processus.stdout.splitlines():
@@ -130,8 +145,10 @@ def transformation_dbt(selection: str | None = None, generer_docs: bool = True) 
         RuntimeError: si au moins un modèle ou un test est en échec (le flow passe en Failed).
     """
     journal = get_run_logger()
+    if (DOSSIER_PROJET / "packages.yml").exists():
+        executer_dbt(["deps"])
     arguments = ["build"] + (["--select", selection] if selection else [])
-    code_retour = executer_dbt(arguments)
+    code_retour = executer_dbt(arguments, avec_lineage=True)
     compteurs = publier_rapport(code_retour)
     journal.info("dbt : %s", compteurs)
 

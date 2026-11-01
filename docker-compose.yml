@@ -6,14 +6,20 @@
 # fichier `.env` sont résolus depuis la racine du dépôt (ADR 0014).
 #
 # Profils :
-#   core          Traefik, PostgreSQL, RustFS (S3), Prefect (+ dbt), Superset, docs dbt (~5,5 Go)
+#   core          Traefik, Keycloak + oauth2-proxy (SSO), PostgreSQL, RustFS (S3),
+#                 Prefect (+ dbt), Superset, docs dbt (~6,5 Go)
 #   streaming     Redpanda + Console, Debezium (CDC), Bytewax, simulateur IoT (~3,5 Go)
-#   (à venir)     ia, observabilite, gouvernance, ingestion (NiFi, ADR 0016)
+#   gouvernance   Marquez (lineage OpenLineage) (~1 Go)
+#   (à venir)     ia, observabilite, ingestion (NiFi, ADR 0016)
 # ------------------------------------------------------------------------------
 name: terradata
 
 include:
   - path: services/traefik/compose.yml
+    project_directory: .
+  - path: services/keycloak/compose.yml
+    project_directory: .
+  - path: services/oauth2-proxy/compose.yml
     project_directory: .
   - path: services/postgresql/compose.yml
     project_directory: .
@@ -30,6 +36,8 @@ include:
   - path: services/debezium/compose.yml
     project_directory: .
   - path: services/streaming/compose.yml
+    project_directory: .
+  - path: services/marquez/compose.yml
     project_directory: .
 
 networks:

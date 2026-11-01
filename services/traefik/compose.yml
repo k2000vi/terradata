@@ -2,6 +2,9 @@
 # Traefik — point d'entrée HTTP unique
 # Chaque service se déclare par labels ; Traefik route `<service>.${DOMAINE}`.
 # Pas de TLS en démo locale (ajouté dans le profil `securite`).
+# L'entrée écoute sur PORT_HTTP à l'intérieur aussi : les conteneurs peuvent
+# ainsi joindre `http://auth.${DOMAINE}${SUFFIXE_PORT}` (alias réseau ci-dessous)
+# exactement comme le navigateur, ce qu'exige OIDC (émetteur identique).
 # ------------------------------------------------------------------------------
 services:
   traefik:
@@ -12,13 +15,13 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --providers.docker.network=terradata-net
-      - --entrypoints.web.address=:80
+      - --entrypoints.web.address=:${PORT_HTTP}
       - --api.dashboard=true
       - --ping=true
       - --log.level=INFO
       - --accesslog=true
     ports:
-      - "${PORT_HTTP}:80"
+      - "${PORT_HTTP}:${PORT_HTTP}"
     volumes:
       # Lecture seule : Traefik n'a besoin que d'observer les conteneurs.
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -26,8 +29,11 @@ services:
       traefik.enable: "true"
       traefik.http.routers.traefik.rule: Host(`traefik.${DOMAINE}`)
       traefik.http.routers.traefik.service: api@internal
+      traefik.http.routers.traefik.middlewares: sso@docker
     networks:
-      - terradata-net
+      terradata-net:
+        aliases:
+          - auth.${DOMAINE}
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 10s

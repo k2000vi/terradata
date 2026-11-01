@@ -8,7 +8,7 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets config demo-light demo-donnees demo-rls demo-lac demo-stream demo-cdc dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage dbt up down ps logs sante clean lint test
 
 aide: ## Affiche cette aide
 	@$(PYTHON) scripts/afficher_aide.py Makefile
@@ -16,10 +16,19 @@ aide: ## Affiche cette aide
 secrets: ## Génère le fichier .env avec des mots de passe aléatoires (ne l'écrase pas)
 	@$(PYTHON) scripts/generer_env.py
 
-config: ## Vérifie et affiche la configuration Compose assemblée
-	@$(COMPOSE) --profile core config --quiet && echo "Configuration Compose valide."
+secrets-cles: ## Génère la clé age (secrets/age.key, hors git) pour chiffrer le .env
+	@$(PYTHON) scripts/secrets_sops.py cles
 
-demo-light: secrets ## Démarre le socle (Traefik, PostgreSQL, RustFS, Prefect, Superset) et attend qu'il soit sain
+secrets-chiffrer: ## Chiffre .env -> secrets/env.enc.env avec sops + age (commitable)
+	@$(PYTHON) scripts/secrets_sops.py chiffrer
+
+secrets-dechiffrer: ## Déchiffre secrets/env.enc.env -> .env (FORCER=1 pour écraser)
+	@$(PYTHON) scripts/secrets_sops.py dechiffrer $(if $(FORCER),--forcer)
+
+config: ## Vérifie et affiche la configuration Compose assemblée
+	@$(COMPOSE) --profile core --profile streaming --profile gouvernance config --quiet && echo "Configuration Compose valide."
+
+demo-light: secrets ## Démarre le socle (Traefik, Keycloak SSO, PostgreSQL, RustFS, Prefect, Superset) et attend qu'il soit sain
 	$(COMPOSE) --profile core up -d --build --wait
 	@$(PYTHON) scripts/afficher_acces.py
 
@@ -30,6 +39,9 @@ demo-donnees: ## Ingestion open data -> dbt build (tests, docs) -> dashboards Su
 
 demo-rls: ## Affiche les comptes de démonstration : même dashboard, données différentes selon le territoire
 	@$(PYTHON) scripts/afficher_rls.py
+
+demo-sso: ## Affiche les comptes SSO Keycloak et les URL protégées (Prefect, Superset, Redpanda…)
+	@$(PYTHON) scripts/afficher_acces.py --sso
 
 demo-lac: ## Liste la zone brute S3 (Parquet) et l'interroge avec DuckDB, sans passer par PostgreSQL
 	docker exec terradata-prefect-worker python -X utf8 -m outils.lac
@@ -44,7 +56,13 @@ demo-cdc: ## Modifie des interventions -> Debezium -> Redpanda -> flow Prefect -
 	docker exec terradata-prefect-worker prefect deployment run cdc-consommer-interventions/demo --watch
 	@$(PYTHON) scripts/afficher_stream.py --cdc
 
+demo-lineage: ## Démarre Marquez (profil gouvernance), rejoue dbt avec OpenLineage et affiche le lineage
+	$(COMPOSE) --profile core --profile gouvernance up -d --build --wait
+	docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
+	@$(PYTHON) scripts/afficher_lineage.py
+
 dbt: ## Lance dbt dans le worker, ex. make dbt ARGS="test --select marts" (défaut : build)
+	docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt deps --quiet
 	docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt $(or $(ARGS),build)
 
 up: ## Démarre les profils passés en PROFILS="core ia" (défaut : core)
@@ -67,9 +85,9 @@ clean: ## Arrête tout ET supprime les volumes (destructif, demande confirmation
 	$(COMPOSE) --profile "*" down -v --remove-orphans
 
 lint: ## Vérifie le code Python (ruff) et la configuration Compose
-	ruff check scripts flows streaming services/debezium tests
-	ruff format --check scripts flows streaming services/debezium tests
-	@$(COMPOSE) --profile core --profile streaming config --quiet
+	ruff check scripts flows streaming services/debezium services/keycloak/realm tests
+	ruff format --check scripts flows streaming services/debezium services/keycloak/realm tests
+	@$(COMPOSE) --profile core --profile streaming --profile gouvernance config --quiet
 
 test: ## Lance les tests Python
 	pytest -q

@@ -12,11 +12,11 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | 0005 | Prefect plutôt qu'Airflow ou Dagster | à rédiger |
 | [0006](0006-rls-superset-alimentee-par-dbt.md) | RLS côté Superset alimentée par dbt | accepté |
 | 0007 | PostgreSQL « tout-en-un » (TimescaleDB, PostGIS, pgvector) | à rédiger |
-| 0008 | Keycloak pour l'identité | à rédiger |
+| [0008](0008-keycloak-identite.md) | Keycloak pour l'identité, oauth2-proxy devant les outils techniques | accepté |
 | 0009 | IA locale CPU plutôt qu'API externe | à rédiger |
 | 0010 | Loki plutôt qu'Elastic | à rédiger |
-| 0011 | dbt docs + Marquez plutôt qu'OpenMetadata | à rédiger |
-| 0012 | sops/age plutôt que Vault | à rédiger |
+| [0011](0011-dbt-docs-et-marquez.md) | dbt docs + Marquez (OpenLineage) plutôt qu'OpenMetadata | accepté |
+| [0012](0012-secrets-sops-age.md) | sops + age plutôt que Vault | accepté |
 | [0013](0013-instance-postgresql-unique.md) | Une instance PostgreSQL unique, une base par service | accepté |
 | [0014](0014-compose-include-par-service.md) | Un `compose.yml` par service, assemblés par `include` | accepté |
 | [0015](0015-rustfs-plutot-que-minio.md) | RustFS plutôt que MinIO pour la zone brute S3 | accepté |

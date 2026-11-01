@@ -1,0 +1,5 @@
+# Paquets dbt : installés par `dbt deps` (lancé automatiquement par le flow transformation-dbt).
+# dbt-expectations : tests de qualité inspirés de Great Expectations, déclarés en YAML.
+packages:
+  - package: metaplane/dbt_expectations
+    version: [">=0.10.0", "<0.11.0"]

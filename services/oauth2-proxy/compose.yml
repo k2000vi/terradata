@@ -1,0 +1,82 @@
+# ------------------------------------------------------------------------------
+# oauth2-proxy — SSO Keycloak pour les outils sans authentification native
+# (Prefect, Redpanda Console, Debezium, dbt docs, dashboard Traefik).
+#
+# Fonctionnement (ForwardAuth Traefik) :
+#   1. Traefik interroge oauth2-proxy avant de servir une route portant le
+#      middleware `sso@docker`.
+#   2. Sans session : redirection vers Keycloak, retour sur sso.<domaine>/oauth2/callback,
+#      cookie posé sur .<domaine> (valable pour tous les sous-domaines).
+#   3. Avec session : 202, Traefik laisse passer et transmet X-Auth-Request-*.
+# Seul le groupe Keycloak `administrateurs` est admis : les comptes `demo_*`
+# accèdent à Superset (RLS) mais pas aux outils d'exploitation.
+# ------------------------------------------------------------------------------
+services:
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:${VERSION_OAUTH2_PROXY}
+    container_name: terradata-oauth2-proxy
+    profiles: ["core"]
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: Keycloak terradata
+      OAUTH2_PROXY_CLIENT_ID: oauth2-proxy
+      OAUTH2_PROXY_CLIENT_SECRET: ${KEYCLOAK_OAUTH2_PROXY_SECRET}
+      OAUTH2_PROXY_OIDC_ISSUER_URL: http://auth.${DOMAINE}${SUFFIXE_PORT:-}/realms/terradata
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_REDIRECT_URL: http://sso.${DOMAINE}${SUFFIXE_PORT:-}/oauth2/callback
+      OAUTH2_PROXY_ALLOWED_GROUPS: administrateurs
+      # Le provider keycloak-oidc demande le scope `groups` par défaut ; le realm
+      # fournit le claim `groups` via un mapper sur le client, sans scope dédié.
+      OAUTH2_PROXY_SCOPE: openid email profile
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      # Cookie de session partagé par tous les sous-domaines ; HTTP local donc
+      # non « secure » (le profil TLS le repassera à true).
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_DOMAINS: .${DOMAINE}
+      OAUTH2_PROXY_COOKIE_SECURE: "false"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .${DOMAINE},.${DOMAINE}${SUFFIXE_PORT:-}
+      # Mode ForwardAuth : aucun service derrière, une réponse 202 suffit.
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_PASS_ACCESS_TOKEN: "false"
+      OAUTH2_PROXY_SILENCE_PING_LOGGING: "true"
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      # Middleware réutilisé par les autres services : `middlewares: sso@docker`.
+      traefik.http.middlewares.sso.forwardauth.address: http://oauth2-proxy:4180/
+      traefik.http.middlewares.sso.forwardauth.trustForwardHeader: "true"
+      traefik.http.middlewares.sso.forwardauth.authResponseHeaders: X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Groups
+      # Page de connexion / callback sur son propre sous-domaine…
+      traefik.http.routers.sso.rule: Host(`sso.${DOMAINE}`)
+      traefik.http.routers.sso.service: oauth2-proxy
+      # …et /oauth2/* capté sur tous les hôtes (priorité haute) pour démarrer la
+      # connexion depuis le service demandé, puis y revenir.
+      traefik.http.routers.sso-chemins.rule: PathPrefix(`/oauth2/`)
+      traefik.http.routers.sso-chemins.priority: "1000"
+      traefik.http.routers.sso-chemins.service: oauth2-proxy
+      traefik.http.services.oauth2-proxy.loadbalancer.server.port: "4180"
+    healthcheck:
+      # Image distroless (ni shell ni curl) : on vérifie seulement que le binaire
+      # répond ; la disponibilité HTTP est contrôlée par `make sante` (/ping).
+      test: ["CMD", "/bin/oauth2-proxy", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 128m
+    cpus: 0.25
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

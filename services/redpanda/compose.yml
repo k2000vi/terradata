@@ -137,6 +137,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.redpanda.rule: Host(`redpanda.${DOMAINE}`)
+      traefik.http.routers.redpanda.middlewares: sso@docker
       traefik.http.services.redpanda.loadbalancer.server.port: "8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/admin/health || exit 1"]

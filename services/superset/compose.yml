@@ -16,6 +16,9 @@ x-superset-commun: &superset-commun
     SUPERSET_ADMIN_UTILISATEUR: ${SUPERSET_ADMIN_UTILISATEUR}
     SUPERSET_ADMIN_MDP: ${SUPERSET_ADMIN_MDP}
     SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL}
+    # SSO Keycloak (client `superset` du realm terradata).
+    KEYCLOAK_URL_PUBLIQUE: http://auth.${DOMAINE}${SUFFIXE_PORT:-}
+    KEYCLOAK_SUPERSET_SECRET: ${KEYCLOAK_SUPERSET_SECRET}
   volumes:
     - ./services/superset/config:/app/pythonpath:ro
     - superset-home:/app/superset_home
@@ -78,6 +81,8 @@ services:
     depends_on:
       superset-init:
         condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
     command:
       - gunicorn
       - --workers=2

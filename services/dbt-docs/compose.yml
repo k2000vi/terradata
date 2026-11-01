@@ -17,6 +17,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.dbt-docs.rule: Host(`docs.${DOMAINE}`)
+      traefik.http.routers.dbt-docs.middlewares: sso@docker
       traefik.http.services.dbt-docs.loadbalancer.server.port: "80"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/sante > /dev/null || exit 1"]

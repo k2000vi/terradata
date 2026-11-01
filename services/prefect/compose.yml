@@ -41,6 +41,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.prefect.rule: Host(`prefect.${DOMAINE}`)
+      traefik.http.routers.prefect.middlewares: sso@docker
       traefik.http.services.prefect.loadbalancer.server.port: "4200"
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')\""]
@@ -87,11 +88,17 @@ services:
       KAFKA_BROKERS: redpanda:9092
       KAFKA_UTILISATEUR: applicatif
       KAFKA_MDP: ${REDPANDA_APPLICATIF_MDP}
-    # Enregistre d'abord les déploiements de flows/prefect.yaml (idempotent), puis
-    # démarre le worker. Un conteneur one-shot séparé ferait échouer `up --wait`
-    # (Compose considère tout conteneur arrêté comme une erreur).
+      # Lineage OpenLineage (profil gouvernance) : dbt-ol et les flows d'ingestion
+      # émettent vers Marquez. Sans ce profil, l'envoi est ignoré avec un avertissement.
+      OPENLINEAGE_URL: http://marquez:5000
+      OPENLINEAGE_NAMESPACE: ${OPENLINEAGE_NAMESPACE:-terradata}
+    # Crée le work pool s'il manque (le deploy non interactif l'exige), enregistre
+    # les déploiements de flows/prefect.yaml (idempotent), puis démarre le worker.
+    # Un conteneur one-shot séparé ferait échouer `up --wait` (Compose considère
+    # tout conteneur arrêté comme une erreur).
     command: >
-      sh -c "prefect --no-prompt deploy --all
+      sh -c "(prefect work-pool inspect demo > /dev/null 2>&1 || prefect work-pool create demo --type process)
+      && prefect --no-prompt deploy --all
       && exec prefect worker start --pool demo --type process"
     volumes:
       - ./flows:/opt/prefect/flows:ro

@@ -12,6 +12,7 @@ import polars as pl
 from prefect import flow, get_run_logger, task
 
 from outils.chargement import convertir_en_hypertable, deposer_dans_le_lac, ecrire_table
+from outils.lineage import dataset_http, dataset_postgres, dataset_s3, publier_lineage
 from outils.telechargement import parcourir_pages_hubeau
 
 URL_STATIONS = "https://hubeau.eaufrance.fr/api/v2/hydrometrie/referentiel/stations"
@@ -99,12 +100,12 @@ def ingestion_hydrometrie(departements: list[str] | None = None, nb_jours: int =
     date_debut = date.today() - timedelta(days=nb_jours)
 
     stations = pl.concat([telecharger_stations(departement) for departement in departements])
-    deposer_dans_le_lac(stations, "hydrometrie_stations")
+    uri_stations = deposer_dans_le_lac(stations, "hydrometrie_stations")
     nb_stations = ecrire_table(stations, "brut", "hydrometrie_stations")
 
     lots = decouper(stations["code_station"].to_list(), STATIONS_PAR_APPEL)
     observations = pl.concat([telecharger_observations(lot, date_debut) for lot in lots])
-    deposer_dans_le_lac(observations, "hydrometrie_observations")
+    uri_observations = deposer_dans_le_lac(observations, "hydrometrie_observations")
     nb_observations = ecrire_table(observations, "brut", "hydrometrie_observations")
     convertir_en_hypertable("brut", "hydrometrie_observations", "date_obs")
 
@@ -112,6 +113,23 @@ def ingestion_hydrometrie(departements: list[str] | None = None, nb_jours: int =
         "brut.hydrometrie_stations : %d stations ; brut.hydrometrie_observations : %d mesures",
         nb_stations,
         nb_observations,
+    )
+    publier_lineage(
+        "ingestion-hydrometrie-stations",
+        entrees=[dataset_http(URL_STATIONS)],
+        sorties=[dataset_s3(uri_stations), dataset_postgres("brut", "hydrometrie_stations", stations.schema)],
+        nb_lignes=nb_stations,
+        description="Référentiel des stations hydrométriques Hub'Eau vers brut.hydrometrie_stations.",
+    )
+    publier_lineage(
+        "ingestion-hydrometrie-observations",
+        entrees=[dataset_http(URL_OBSERVATIONS), dataset_postgres("brut", "hydrometrie_stations")],
+        sorties=[
+            dataset_s3(uri_observations),
+            dataset_postgres("brut", "hydrometrie_observations", observations.schema),
+        ],
+        nb_lignes=nb_observations,
+        description="Débits journaliers Hub'Eau (hypertable Timescale) vers brut.hydrometrie_observations",
     )
     return {"stations": nb_stations, "observations": nb_observations}
 

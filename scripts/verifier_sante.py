@@ -14,11 +14,29 @@ from commun import lire_env, services_web, url_service
 DELAI_SECONDES = 5
 
 
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Ne suit pas les redirections : une 302 vers le SSO est une réponse en soi."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102 (signature imposée)
+        return None
+
+
+OUVREUR = urllib.request.build_opener(SansRedirection())
+
+
+def est_redirection_sso(erreur: urllib.error.HTTPError) -> bool:
+    """Vrai si la réponse renvoie vers oauth2-proxy ou Keycloak (service protégé)."""
+    destination = erreur.headers.get("Location", "")
+    return erreur.code in (301, 302, 303, 307) and ("/oauth2/" in destination or "/realms/" in destination)
+
+
 def verifier_http(url: str, hote: str) -> tuple[bool, str]:
     """Interroge Traefik sur 127.0.0.1 avec l'en-tête Host attendu.
 
     On ne passe pas par le DNS : les navigateurs résolvent `*.localhost` tout
     seuls, mais pas toujours le résolveur système (Windows notamment).
+    Une redirection vers le SSO compte comme un succès : le service répond et
+    il est protégé.
 
     Args:
         url: Adresse publique du service (sert à construire le chemin et l'affichage).
@@ -30,9 +48,11 @@ def verifier_http(url: str, hote: str) -> tuple[bool, str]:
     url_locale = url.replace(f"//{hote}", "//127.0.0.1", 1)
     requete = urllib.request.Request(url_locale, headers={"Host": hote})
     try:
-        with urllib.request.urlopen(requete, timeout=DELAI_SECONDES) as reponse:
+        with OUVREUR.open(requete, timeout=DELAI_SECONDES) as reponse:
             return True, f"HTTP {reponse.status}"
     except urllib.error.HTTPError as erreur:
+        if est_redirection_sso(erreur):
+            return True, f"HTTP {erreur.code}, protégé par le SSO"
         return False, f"HTTP {erreur.code}"
     except urllib.error.URLError as erreur:
         return False, f"injoignable ({erreur.reason})"

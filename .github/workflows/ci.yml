@@ -16,14 +16,14 @@ jobs:
         run: uv sync --group dev
       - name: Ruff (lint et format)
         run: |
-          uv run ruff check scripts flows streaming services/debezium tests
-          uv run ruff format --check scripts flows streaming services/debezium tests
+          uv run ruff check scripts flows streaming services/debezium services/keycloak/realm tests
+          uv run ruff format --check scripts flows streaming services/debezium services/keycloak/realm tests
       - name: Tests unitaires
         run: uv run pytest -q
       - name: Valider la configuration Compose
         run: |
           cp .env.example .env
-          docker compose --profile core --profile streaming config --quiet
+          docker compose --profile core --profile streaming --profile gouvernance config --quiet
 
   demo:
     name: Démarrage du socle et vérification de santé

@@ -1,0 +1,93 @@
+# ------------------------------------------------------------------------------
+# Keycloak — identité unique (SSO OIDC) de la plateforme (ADR 0008)
+# - keycloak-realm : rend le gabarit `realm/terradata.template.json` avec les
+#   secrets du `.env` (clients, mots de passe de démo) dans un volume partagé.
+# - keycloak       : importe ce realm au démarrage (`--import-realm`, idempotent :
+#   un realm déjà présent n'est pas écrasé) ; métadonnées dans la base `keycloak`
+#   de l'instance PostgreSQL partagée.
+#
+# Comptes de démonstration (mot de passe KEYCLOAK_DEMO_MDP) :
+#   admin           groupe administrateurs  -> rôle Superset Admin
+#   demo_perigueux  groupe territoires      -> rôle Superset Territoire (RLS)
+#   demo_bergerac   groupe territoires
+#   demo_sarlat     groupe territoires
+# ------------------------------------------------------------------------------
+services:
+  keycloak-realm:
+    image: python:${VERSION_PYTHON_ALPINE}
+    container_name: terradata-keycloak-realm
+    profiles: ["core"]
+    environment:
+      DOMAINE: ${DOMAINE}
+      SUFFIXE_PORT: ${SUFFIXE_PORT:-}
+      KEYCLOAK_DEMO_MDP: ${KEYCLOAK_DEMO_MDP}
+      KEYCLOAK_SUPERSET_SECRET: ${KEYCLOAK_SUPERSET_SECRET}
+      KEYCLOAK_OAUTH2_PROXY_SECRET: ${KEYCLOAK_OAUTH2_PROXY_SECRET}
+    command: python -X utf8 /opt/realm/preparer_realm.py /opt/realm/terradata.template.json /opt/import/terradata.json
+    volumes:
+      - ./services/keycloak/realm:/opt/realm:ro
+      - keycloak-import:/opt/import
+    restart: "no"
+    mem_limit: 64m
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:${VERSION_KEYCLOAK}
+    container_name: terradata-keycloak
+    profiles: ["core"]
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      keycloak-realm:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgresql:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${PG_MDP_KEYCLOAK}
+      # Compte d'administration de la console Keycloak (realm master).
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_UTILISATEUR}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_MDP}
+      # URL publique fixe : les jetons portent le même émetteur (iss) que les
+      # conteneurs voient en passant par Traefik (alias réseau auth.${DOMAINE}).
+      KC_HOSTNAME: http://auth.${DOMAINE}${SUFFIXE_PORT:-}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      # Keycloak dimensionne la JVM à partir de la limite mémoire du conteneur.
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
+    command: start --import-realm
+    volumes:
+      - keycloak-import:/opt/keycloak/data/import:ro
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.keycloak.rule: Host(`auth.${DOMAINE}`)
+      traefik.http.services.keycloak.loadbalancer.server.port: "8080"
+    healthcheck:
+      # L'image ne contient ni curl ni wget : bash et /dev/tcp. On interroge la
+      # découverte OIDC du realm (et non /health/ready) : Keycloak répond 503
+      # « Bootstrap in progress » quelques secondes après être « ready », ce qui
+      # faisait échouer le premier démarrage d'oauth2-proxy.
+      test:
+        - CMD-SHELL
+        - exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /realms/terradata/.well-known/openid-configuration HTTP/1.0\r\n\r\n' >&3 && grep -q '"issuer"' <&3
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+    mem_limit: 1g
+    cpus: 1.5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  keycloak-import:
+    name: terradata-keycloak-import

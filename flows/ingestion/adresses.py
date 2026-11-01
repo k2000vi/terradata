@@ -9,6 +9,7 @@ import polars as pl
 from prefect import flow, get_run_logger, task
 
 from outils.chargement import deposer_dans_le_lac, ecrire_table
+from outils.lineage import dataset_http, dataset_postgres, dataset_s3, publier_lineage
 from outils.telechargement import telecharger_fichier
 
 URL_BAN = "https://adresse.data.gouv.fr/data/ban/adresses/latest/csv/adresses-{departement}.csv.gz"
@@ -64,9 +65,16 @@ def ingestion_adresses(departements: list[str] | None = None, forcer_telechargem
 
     tables = [lire_ban(telecharger_ban(departement, forcer_telechargement)) for departement in departements]
     df = pl.concat(tables)
-    deposer_dans_le_lac(df, "adresses")
+    uri = deposer_dans_le_lac(df, "adresses")
     nb_lignes = ecrire_table(df, "brut", "adresses")
     journal.info("brut.adresses : %d adresses chargées pour %s", nb_lignes, ", ".join(departements))
+    publier_lineage(
+        "ingestion-adresses",
+        entrees=[dataset_http(URL_BAN.format(departement=d)) for d in departements],
+        sorties=[dataset_s3(uri), dataset_postgres("brut", "adresses", df.schema)],
+        nb_lignes=nb_lignes,
+        description="Base Adresse Nationale (CSV gzip) vers le lac RustFS et brut.adresses.",
+    )
     return nb_lignes
 
 

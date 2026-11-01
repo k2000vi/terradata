@@ -11,18 +11,35 @@ models:
     description: >
       Communes enrichies (densité) et rattachées au territoire le plus proche.
       Grain = une commune. Colonne `code_territoire` filtrée par la RLS Superset.
+    data_tests:
+      # Un département compte au moins une centaine de communes : détecte un chargement partiel.
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          min_value: 100
     columns:
       - name: code_insee
-        data_tests: [unique, not_null]
+        data_tests:
+          - unique
+          - not_null
+          - dbt_expectations.expect_column_values_to_match_regex:
+              regex: "^([0-9]{5}|2[AB][0-9]{3})$"
       - name: code_territoire
         data_tests:
           - not_null
           - relationships:
               to: ref('dim_territoire')
               field: code_territoire
+      - name: population
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 3000000
       - name: densite_hab_km2
         description: Habitants par km² (population / surface).
-        data_tests: [valeur_positive]
+        data_tests:
+          - valeur_positive
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 30000
 
   - name: fct_adresses_commune
     description: Nombre d'adresses BAN par commune. Grain = une commune.
@@ -47,6 +64,11 @@ models:
       - name: date_obs
         data_tests: [not_null]
       - name: debit_moyen_m3s
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          # Le débit record de la Dordogne est de l'ordre de 2 000 m³/s : au-delà, donnée aberrante.
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 10000
       - name: code_territoire
         description: Peut être NULL si la station est hors des communes chargées.

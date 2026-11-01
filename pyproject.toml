@@ -27,4 +27,4 @@ select = ["E", "F", "I", "B", "UP", "N", "W"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts", "flows", "streaming", "services/debezium"]
+pythonpath = ["scripts", "flows", "streaming", "services/debezium", "services/keycloak/realm"]

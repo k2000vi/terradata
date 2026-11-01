@@ -1,0 +1,146 @@
+{
+  "realm": "terradata",
+  "displayName": "terradata — plateforme data",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": true,
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr", "en"],
+  "defaultLocale": "fr",
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionMaxLifespan": 36000,
+  "groups": [
+    {
+      "name": "administrateurs",
+      "path": "/administrateurs",
+      "attributes": {}
+    },
+    {
+      "name": "territoires",
+      "path": "/territoires",
+      "attributes": {}
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "Terradata",
+      "email": "admin@${DOMAINE}",
+      "credentials": [{ "type": "password", "value": "${KEYCLOAK_DEMO_MDP}", "temporary": false }],
+      "groups": ["/administrateurs"]
+    },
+    {
+      "username": "demo_perigueux",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Démo",
+      "lastName": "Grand Périgueux",
+      "email": "demo_perigueux@${DOMAINE}",
+      "credentials": [{ "type": "password", "value": "${KEYCLOAK_DEMO_MDP}", "temporary": false }],
+      "groups": ["/territoires"]
+    },
+    {
+      "username": "demo_bergerac",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Démo",
+      "lastName": "Bergeracois",
+      "email": "demo_bergerac@${DOMAINE}",
+      "credentials": [{ "type": "password", "value": "${KEYCLOAK_DEMO_MDP}", "temporary": false }],
+      "groups": ["/territoires"]
+    },
+    {
+      "username": "demo_sarlat",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Démo",
+      "lastName": "Périgord Noir",
+      "email": "demo_sarlat@${DOMAINE}",
+      "credentials": [{ "type": "password", "value": "${KEYCLOAK_DEMO_MDP}", "temporary": false }],
+      "groups": ["/territoires"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "superset",
+      "name": "Apache Superset",
+      "description": "Dataviz : rôles Superset déduits des groupes Keycloak, RLS par utilisateur.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_SUPERSET_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://superset.${DOMAINE}${SUFFIXE_PORT}",
+      "baseUrl": "/",
+      "redirectUris": ["http://superset.${DOMAINE}${SUFFIXE_PORT}/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "post.logout.redirect.uris": "+",
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groupes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "oauth2-proxy",
+      "name": "oauth2-proxy (SSO Traefik)",
+      "description": "Protège Prefect, Redpanda Console, Debezium, dbt docs et le dashboard Traefik.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_OAUTH2_PROXY_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://sso.${DOMAINE}${SUFFIXE_PORT}",
+      "redirectUris": ["http://sso.${DOMAINE}${SUFFIXE_PORT}/oauth2/callback"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "post.logout.redirect.uris": "+",
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groupes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

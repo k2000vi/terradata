@@ -1,9 +1,12 @@
-"""Provisionne Superset par son API : connexion, datasets, dashboards, comptes de démo et RLS.
+"""Provisionne Superset par son API : connexion, datasets, dashboards, rôle et RLS.
 
 Deux dashboards sont créés :
 - « Territoire — vue d'ensemble » (slug `territoire`) sur le schéma `brut`, réservé aux admins ;
 - « Mon territoire » (slug `mon-territoire`) sur les marts dbt, visible par le rôle
   `Territoire` et filtré par la règle RLS `code_territoire IN (périmètre de l'utilisateur)`.
+
+Les utilisateurs ne sont pas créés ici : ils viennent de Keycloak (SSO) et reçoivent
+le rôle `Territoire` ou `Admin` à leur première connexion selon leur groupe.
 
 Idempotent : chaque objet est recherché par son nom avant d'être créé ou mis à jour.
 
@@ -14,15 +17,10 @@ Exemple :
 import json
 import sys
 
-from commun import lire_env
+from commun import COMPTES_DEMO, lire_env
 from superset_client import ClientSuperset
 
 ROLE_TERRITOIRE = "Territoire"
-COMPTES_DEMO = {
-    "demo_perigueux": ("Démo", "Grand Périgueux"),
-    "demo_bergerac": ("Démo", "Bergeracois"),
-    "demo_sarlat": ("Démo", "Périgord Noir"),
-}
 CLAUSE_RLS = (
     "code_territoire IN (SELECT code_territoire FROM rls.perimetre_utilisateur "
     "WHERE utilisateur = '{{ current_username() }}')"
@@ -215,26 +213,6 @@ def creer_role_territoire(client: ClientSuperset, ids_datasets: list[int]) -> in
     return id_role
 
 
-def creer_comptes_demo(client: ClientSuperset, id_role: int, mot_de_passe: str) -> None:
-    """Trois comptes, un par territoire, rattachés au seul rôle `Territoire`."""
-    print("Comptes de démonstration")
-    for nom_utilisateur, (prenom, nom) in COMPTES_DEMO.items():
-        client.creer_si_absent(
-            "security/users",
-            "username",
-            nom_utilisateur,
-            {
-                "username": nom_utilisateur,
-                "first_name": prenom,
-                "last_name": nom,
-                "email": f"{nom_utilisateur}@terradata.localhost",
-                "active": True,
-                "password": mot_de_passe,
-                "roles": [id_role],
-            },
-        )
-
-
 def creer_regle_rls(client: ClientSuperset, id_role: int, ids_datasets: list[int]) -> None:
     """Une seule règle RLS pour le rôle : le périmètre vient de la table dbt `rls.perimetre_utilisateur`."""
     print("Règle RLS")
@@ -254,8 +232,8 @@ def creer_regle_rls(client: ClientSuperset, id_role: int, ids_datasets: list[int
     )
 
 
-def dashboard_mon_territoire(client: ClientSuperset, id_base: int, mdp_demo: str) -> None:
-    """Dashboard RLS sur les marts dbt, rôle `Territoire`, trois comptes de démonstration."""
+def dashboard_mon_territoire(client: ClientSuperset, id_base: int) -> None:
+    """Dashboard RLS sur les marts dbt, rôle `Territoire` (attribué par le SSO Keycloak)."""
     print("Dashboard « Mon territoire » (marts dbt)")
     id_communes = creer_dataset(client, id_base, "marts", "dim_commune")
     id_adresses = creer_dataset(client, id_base, "marts", "fct_adresses_commune")
@@ -263,7 +241,6 @@ def dashboard_mon_territoire(client: ClientSuperset, id_base: int, mdp_demo: str
     ids_datasets = [id_communes, id_adresses, id_debits]
 
     id_role = creer_role_territoire(client, ids_datasets)
-    creer_comptes_demo(client, id_role, mdp_demo)
     creer_regle_rls(client, id_role, ids_datasets)
 
     id_dashboard = client.creer_ou_mettre_a_jour(
@@ -315,7 +292,7 @@ def dashboard_mon_territoire(client: ClientSuperset, id_base: int, mdp_demo: str
 def main() -> None:
     """Lit `.env`, se connecte en admin et provisionne les deux dashboards."""
     env = lire_env()
-    obligatoires = ("SUPERSET_ADMIN_MDP", "PG_MDP_SUPERSET_RO", "SUPERSET_DEMO_MDP")
+    obligatoires = ("SUPERSET_ADMIN_MDP", "PG_MDP_SUPERSET_RO")
     manquantes = [cle for cle in obligatoires if not env.get(cle)]
     if manquantes:
         print(
@@ -333,11 +310,12 @@ def main() -> None:
     )
     id_base = creer_base(client, env["PG_MDP_SUPERSET_RO"])
     dashboard_brut(client, id_base)
-    dashboard_mon_territoire(client, id_base, env["SUPERSET_DEMO_MDP"])
+    dashboard_mon_territoire(client, id_base)
 
     print(f"\nDashboards :\n  admin : http://{hote}/superset/dashboard/territoire/")
     print(
-        f"  RLS   : http://{hote}/superset/dashboard/mon-territoire/  (comptes : {', '.join(COMPTES_DEMO)})\n"
+        f"  RLS   : http://{hote}/superset/dashboard/mon-territoire/  "
+        f"(comptes Keycloak : {', '.join(COMPTES_DEMO)})\n"
     )
 
 

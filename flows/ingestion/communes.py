@@ -8,6 +8,7 @@ import polars as pl
 from prefect import flow, get_run_logger, task
 
 from outils.chargement import deposer_dans_le_lac, ecrire_table
+from outils.lineage import dataset_http, dataset_postgres, dataset_s3, publier_lineage
 from outils.telechargement import obtenir_json
 
 URL_COMMUNES = "https://geo.api.gouv.fr/departements/{departement}/communes"
@@ -62,9 +63,16 @@ def ingestion_communes(departements: list[str] | None = None) -> int:
         communes.extend(telecharger_communes(departement))
 
     df = mettre_en_forme(communes)
-    deposer_dans_le_lac(df, "communes")
+    uri = deposer_dans_le_lac(df, "communes")
     nb_lignes = ecrire_table(df, "brut", "communes")
     journal.info("brut.communes : %d communes chargées pour %s", nb_lignes, ", ".join(departements))
+    publier_lineage(
+        "ingestion-communes",
+        entrees=[dataset_http(URL_COMMUNES.format(departement=d)) for d in departements],
+        sorties=[dataset_s3(uri), dataset_postgres("brut", "communes", df.schema)],
+        nb_lignes=nb_lignes,
+        description="Communes (population, surface, centre) depuis geo.api.gouv.fr vers brut.communes.",
+    )
     return nb_lignes
 
 

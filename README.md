@@ -35,13 +35,17 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 
 | Service | URL | Rôle |
 |---|---|---|
-| Superset | http://superset.terradata.localhost | Tableaux de bord (identifiants dans `.env`) |
-| Prefect | http://prefect.terradata.localhost | Orchestration des flows |
-| dbt docs | http://docs.terradata.localhost | Catalogue et lineage des modèles dbt |
+| Superset | http://superset.terradata.localhost | Tableaux de bord (bouton **Keycloak**, comptes dans `.env`) |
+| Keycloak | http://auth.terradata.localhost | Identité unique (SSO), realm `terradata` |
+| Prefect | http://prefect.terradata.localhost | Orchestration des flows (SSO, groupe `administrateurs`) |
+| dbt docs | http://docs.terradata.localhost | Catalogue des modèles dbt (SSO) |
 | RustFS | http://rustfs.terradata.localhost | Console de la zone brute S3 (identifiants `S3_*` dans `.env`) |
-| Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard |
+| Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard (SSO) |
 | PostgreSQL | `127.0.0.1:5432` | Base analytique et métadonnées |
 | API S3 | http://s3.terradata.localhost (ou `127.0.0.1:9000`) | Zone brute, pour `aws s3`, DuckDB, Polars |
+
+Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
+affiche les comptes et ce que chacun peut voir.
 
 Les adresses `*.terradata.localhost` sont résolues vers `127.0.0.1` par Chrome, Edge et
 Firefox sans configuration. Pour d'autres outils, ajoutez-les au fichier `hosts` ou
@@ -61,7 +65,7 @@ make demo-donnees
 ```
 
 Cette commande enchaîne trois étapes (≈ 3 min) : le flow `ingestion-complete`, le flow
-`transformation-dbt` (seeds, modèles, 57 tests, docs) puis le provisionnement de Superset.
+`transformation-dbt` (seeds, modèles, 62 tests, docs) puis le provisionnement de Superset.
 Les sources sont de l'open data français, sans clé d'API, pour un département (Dordogne
 par défaut, paramètre `departements` du flow) :
 
@@ -107,8 +111,9 @@ brut.*  ─►  staging.stg_*  (vues : types, dédoublonnage BAN, points PostGIS
 
 - `dim_commune` rattache chaque commune au territoire de démonstration dont le chef-lieu
   est le plus proche (`ST_Distance` PostGIS) ; `fct_debit_journalier` est en m³/s.
-- 57 tests (`unique`, `not_null`, `relationships`, test maison `valeur_positive`) ; le
-  flow Prefect passe en `Failed` et publie un artefact Markdown si un seul échoue.
+- 62 tests (`unique`, `not_null`, `relationships`, test maison `valeur_positive`,
+  dbt-expectations sur les marts) ; le flow Prefect passe en `Failed` et publie un
+  artefact Markdown si un seul échoue.
 - La documentation générée (`dbt docs`) est servie sur http://docs.terradata.localhost.
 
 ```bash
@@ -122,14 +127,63 @@ make dbt ARGS="test --select marts"   # n'importe quelle commande dbt
 make demo-rls
 ```
 
-Un seul dashboard **Mon territoire**, trois comptes (`demo_perigueux`, `demo_bergerac`,
-`demo_sarlat`) : la population, les communes et les débits affichés changent selon le
-compte. La règle Superset lit la table `rls.perimetre_utilisateur` **construite par
-dbt** : ajouter un droit = une ligne dans un seed, pas un clic dans Superset
-([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
+Un seul dashboard **Mon territoire**, trois comptes Keycloak (`demo_perigueux`,
+`demo_bergerac`, `demo_sarlat`, groupe `territoires`) : la population, les communes et les
+débits affichés changent selon le compte. La règle Superset lit la table
+`rls.perimetre_utilisateur` **construite par dbt** : ajouter un droit = une ligne dans un
+seed, pas un clic dans Superset ([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
 
 Le dashboard admin **Territoire — vue d'ensemble** reste disponible sur le schéma `brut`.
 Les deux sont créés par `scripts/superset_provisionner.py` (API REST, idempotent).
+
+## Identité unique : Keycloak + oauth2-proxy
+
+```bash
+make demo-sso
+```
+
+Keycloak (realm `terradata`, importé au démarrage depuis un gabarit versionné) porte tous
+les comptes et deux groupes. Superset se connecte en OIDC et mappe les groupes sur ses rôles
+(`administrateurs` → Admin, `territoires` → Territoire). Les outils techniques (Prefect,
+Redpanda Console, Debezium, dbt docs, Marquez, dashboard Traefik) sont protégés par
+**oauth2-proxy** via un middleware Traefik : seul le groupe `administrateurs` passe
+([ADR 0008](docs/adr/0008-keycloak-identite.md)).
+
+| Compte | Groupe | Accès |
+|---|---|---|
+| `admin` | `administrateurs` | tout : outils techniques + Superset (Admin) |
+| `demo_*` | `territoires` | Superset uniquement, données limitées à leur territoire |
+
+## Lineage : Marquez + OpenLineage (profil `gouvernance`)
+
+```bash
+make demo-lineage     # + ≈ 500 Mo de RAM : Marquez API + interface web
+```
+
+Les flows Prefect d'ingestion émettent un événement OpenLineage par run (API source → Parquet
+du lac → table `brut`) ; le flow de transformation passe par `dbt-ol`, qui publie un job par
+modèle et par test avec les colonnes. Le résultat se lit sur http://lineage.terradata.localhost
+(graphe interactif, SSO) ou avec `python scripts/afficher_lineage.py`. Sans le profil
+`gouvernance`, les flows s'exécutent à l'identique, sans émettre
+([ADR 0011](docs/adr/0011-dbt-docs-et-marquez.md)).
+
+## Qualité des données : dbt tests + dbt-expectations
+
+Aux tests dbt natifs (unicité, non-nullité, relations) s'ajoutent des tests
+[dbt-expectations](https://github.com/metaplane/dbt-expectations) sur les marts : volume
+minimal de lignes, format des codes INSEE, bornes de population, densité et débit. 62 tests
+au total, exécutés à chaque `transformation-dbt`.
+
+## Secrets partagés : sops + age
+
+```bash
+make secrets-cles        # génère secrets/age.key (jamais versionnée)
+make secrets-chiffrer    # .env -> secrets/env.enc.env (versionnable, valeurs chiffrées)
+make secrets-dechiffrer  # sur un autre poste, avec la même clé
+```
+
+Le `.env` reste la source au démarrage ; sops sert à le partager et à le restaurer sans
+service de coffre-fort ([ADR 0012](docs/adr/0012-secrets-sops-age.md), [`secrets/README.md`](secrets/README.md)).
 
 ## Temps réel : capteurs → Redpanda → Bytewax (profil `streaming`)
 
@@ -180,30 +234,32 @@ Pourquoi pas NiFi pour l'instant : [ADR 0016](docs/adr/0016-nifi-reporte.md).
 ## Architecture
 
 ```
-                   ┌──────────────────── Traefik (:80) ────────────────────────────────┐
-                   │ superset.*  prefect.*  docs.*  rustfs.*  s3.*  redpanda.*  debezium.* │
-                   └────┬───────────┬──────────────────┬──────────────┬───────────────────┘
-                        │           │                  │              │
-  ┌───────┐      ┌──────▼─────┐ ┌───▼──────────┐  ┌────▼─────┐  ┌─────▼──────┐  ┌───────────┐
-  │ Redis │◄─────┤  Superset  │ │   Prefect    │  │  RustFS  │  │  Redpanda  │◄─┤ Simulateur│
-  │ cache │      │ dataviz+RLS│ │ server+worker│──► zone brute│  │ bus Kafka  │  │  (IoT)    │
-  └───────┘      └──────┬─────┘ │ flows/ + dbt/│  │ Parquet  │  │ SASL + ACL │  └───────────┘
-                        │       └───┬──────┬───┘  └──────────┘  └──┬─────▲───┘
-                        │           │      │  lit cdc.*            │     │ cdc.*
-                        │           │      └───────────────────────┘     │
-                        │           │                              ┌─────┴──────┐  ┌──────────┐
-                        │           │ brut · staging · marts       │  Debezium  │  │  Bytewax │
-                        │           │                              │ CDC pgoutput│  │ fenêtres │
-                 ┌──────▼───────────▼──────────────────────────────▼────────────┐  │ anomalies│
-                 │  PostgreSQL 16 · TimescaleDB · PostGIS · pgvector             │◄─┤          │
-                 │  analytic : brut → staging → marts · rls · rag · operationnel │  └──────────┘
-                 │  + bases prefect · superset · keycloak · marquez…             │
-                 └───────────────────────────────────────────────────────────────┘
+                   ┌──────────────── Traefik (:80) + oauth2-proxy (SSO) ───────────────────┐
+                   │ auth.*  superset.*  prefect.*  docs.*  lineage.*  rustfs.*  s3.*  redpanda.* │
+                   └───┬────────┬───────────┬──────────────────┬──────────────┬────────────────┘
+                       │        │           │                  │              │
+  ┌──────────┐   ┌─────▼────┐ ┌─▼──────────┐ ┌─▼────────────┐  ┌──▼───────┐  ┌───▼────────┐  ┌───────────┐
+  │ Keycloak │◄──┤ Superset │ │  Marquez   │ │   Prefect    │  │  RustFS  │  │  Redpanda  │◄─┤ Simulateur│
+  │ OIDC SSO │   │dataviz+RLS│ │ OpenLineage│◄┤ server+worker│──► zone brute│  │ bus Kafka  │  │  (IoT)    │
+  └──────────┘   └─────┬────┘ └────────────┘ │ flows/ + dbt/│  │ Parquet  │  │ SASL + ACL │  └───────────┘
+                       │                     └───┬──────┬───┘  └──────────┘  └──┬─────▲───┘
+                       │                         │      │  lit cdc.*            │     │ cdc.*
+                       │                         │      └───────────────────────┘     │
+                       │                         │                              ┌─────┴──────┐  ┌──────────┐
+                       │                         │ brut · staging · marts       │  Debezium  │  │  Bytewax │
+                       │                         │                              │ CDC pgoutput│  │ fenêtres │
+                 ┌─────▼─────────────────────────▼────────────────────────────────▼────────────┐  │ anomalies│
+                 │  PostgreSQL 16 · TimescaleDB · PostGIS · pgvector                            │◄─┤          │
+                 │  analytic : brut → staging → marts · rls · rag · operationnel                │  └──────────┘
+                 │  + bases prefect · superset · keycloak · marquez                             │
+                 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Profils Compose : `core` (socle, RustFS inclus) et `streaming` (Redpanda, Console, Debezium,
-Bytewax, simulateur). Les profils suivants (identité Keycloak, IA locale Ollama,
-observabilité, gouvernance) sont décrits dans la [feuille de route](docs/feuille-de-route.md).
+Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
+(Redpanda, Console, Debezium, Bytewax, simulateur) et `gouvernance` (Marquez). Les profils
+suivants (IA locale Ollama, observabilité) sont décrits dans la
+[feuille de route](docs/feuille-de-route.md).
+
 ### Principes
 
 1. **Un rôle par outil**, pas de doublon.
@@ -212,33 +268,39 @@ observabilité, gouvernance) sont décrits dans la [feuille de route](docs/feuil
 3. **Une instance PostgreSQL**, une base et un utilisateur par service, moindre
    privilège — voir [ADR 0013](docs/adr/0013-instance-postgresql-unique.md).
 4. **Un `compose.yml` par service**, assemblés par `include` — voir [ADR 0014](docs/adr/0014-compose-include-par-service.md).
-5. **Zéro secret versionné** : `.env` généré localement, bientôt chiffré avec sops/age.
-6. **Tout est vérifiable** : healthchecks Docker, `make sante`, flow de vérification, CI.
+5. **Zéro secret versionné** : `.env` généré localement, partageable chiffré avec sops/age.
+6. **Une identité** : Keycloak pour tous, oauth2-proxy devant ce qui ne sait pas parler OIDC.
+7. **Tout est vérifiable** : healthchecks Docker, `make sante`, flow de vérification, CI.
 
 ## Structure du dépôt
 
 ```
 terradata/
 ├── docker-compose.yml        # racine : include des services + réseau partagé
-├── Makefile                  # demo-light, demo-donnees, demo-rls, demo-lac, demo-stream, demo-cdc, …
+├── Makefile                  # demo-light, demo-donnees, demo-rls, demo-sso, demo-lineage, demo-stream, …
 ├── .env.example              # toutes les variables, aucune valeur secrète
+├── .sops.yaml                # destinataires age pour secrets/
 ├── services/
 │   ├── traefik/compose.yml
 │   ├── postgresql/{compose.yml, init/01_creer_bases.sh}
-│   ├── prefect/{compose.yml, Dockerfile, requirements.txt}   # worker = Polars + dbt
+│   ├── keycloak/{compose.yml, realm/terradata.template.json, realm/preparer_realm.py}
+│   ├── oauth2-proxy/compose.yml                               # middleware Traefik `sso`
+│   ├── prefect/{compose.yml, Dockerfile, requirements.txt}   # worker = Polars + dbt + OpenLineage
 │   ├── superset/{compose.yml, Dockerfile, config/superset_config.py}
 │   ├── dbt-docs/{compose.yml, default.conf}                   # nginx pour dbt docs
+│   ├── marquez/{compose.yml, marquez.yml}                     # lineage (profil gouvernance)
 │   ├── rustfs/compose.yml                                     # zone brute S3
 │   ├── redpanda/{compose.yml, config/, initialiser.sh}        # bus, topics, comptes, ACL
 │   ├── debezium/{compose.yml, connecteur-interventions.json}  # CDC PostgreSQL → Redpanda
 │   └── streaming/{compose.yml, Dockerfile, requirements.txt}  # image Bytewax + simulateur
-├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros
+├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros, packages.yml
 ├── flows/                    # flows Prefect + prefect.yaml (déploiements)
-│   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka
+│   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka, lineage
 │   ├── ingestion/            # communes, adresses, hydrométrie, complète
 │   ├── cdc/                  # simulation d'interventions, consommation des événements Debezium
-│   └── transformation/       # dbt build + docs, rapport en artefact Prefect
+│   └── transformation/       # dbt build (via dbt-ol) + docs, rapport en artefact Prefect
 ├── streaming/                # simulateur IoT et dataflow Bytewax (detection.py testé sans Bytewax)
+├── secrets/                  # README + .env chiffré par sops (clé age jamais versionnée)
 ├── donnees/cache/            # fichiers téléchargés (ignoré par git)
 ├── scripts/                  # outillage Python du Makefile (stdlib uniquement)
 ├── docs/adr/                 # Architecture Decision Records
@@ -252,11 +314,14 @@ terradata/
 make aide          # liste des cibles
 make demo-donnees  # ingestion open data → dbt → dashboards Superset
 make demo-rls      # comptes de démonstration RLS
+make demo-sso      # comptes Keycloak et périmètre d'accès de chacun
 make demo-lac      # zone brute S3 : listing + requête DuckDB sur les Parquet
+make demo-lineage  # profil gouvernance : Marquez, rejeu ingestion + dbt-ol, affichage du lineage
 make demo-stream   # profil streaming : Redpanda, Debezium, Bytewax, simulateur
 make demo-cdc      # scénario CDC : modifications → Debezium → Prefect → brut
-make sante PROFILS="core streaming"
+make sante PROFILS="core streaming gouvernance"
 make dbt ARGS=...  # commande dbt dans le worker
+make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)
 make ps            # état et santé des conteneurs
 make logs SERVICE=prefect-server
 make down          # arrêt, volumes conservés
@@ -267,7 +332,10 @@ make test          # pytest
 
 ## Sécurité (ce qui est déjà en place)
 
-- Secrets générés aléatoirement, jamais versionnés (`.gitignore`, `.gitattributes`).
+- Secrets générés aléatoirement, jamais versionnés (`.gitignore`, `.gitattributes`) ;
+  partage chiffré par sops/age.
+- Identité unique Keycloak (OIDC + PKCE) ; outils techniques derrière oauth2-proxy,
+  réservés au groupe `administrateurs` ; rôles Superset synchronisés depuis les groupes.
 - Un utilisateur PostgreSQL par service ; `superset_ro` ne voit que `marts` et `rls`.
 - Ports internes non exposés sauf PostgreSQL, S3 et Kafka sur `127.0.0.1` pour les outils du poste.
 - Redpanda : authentification SASL/SCRAM obligatoire, ACL par préfixe de topic et de groupe

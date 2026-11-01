@@ -1,0 +1,39 @@
+# Configuration Marquez (Dropwizard). Les `${VAR}` sont lus dans l'environnement
+# du conteneur au démarrage ; aucun secret dans ce fichier.
+server:
+  applicationConnectors:
+    - type: http
+      port: 5000
+      httpCompliance: RFC7230_LEGACY
+  adminConnectors:
+    - type: http
+      port: 5001
+
+db:
+  driverClass: org.postgresql.Driver
+  url: jdbc:postgresql://postgresql:5432/marquez
+  user: marquez
+  password: ${MARQUEZ_PG_MDP}
+
+# Les migrations Flyway s'appliquent au démarrage : la base `marquez` est créée
+# vide par services/postgresql/init/01_creer_bases.sh.
+migrateOnStartup: true
+
+graphql:
+  enabled: false
+
+# Recherche avancée (OpenSearch) désactivée : un service de plus pour un apport
+# marginal à cette échelle ; la recherche simple reste disponible dans l'UI.
+search:
+  enabled: false
+
+logging:
+  level: INFO
+  appenders:
+    - type: console
+
+tags:
+  - name: PII
+    description: Donnée à caractère personnel
+  - name: SENSIBLE
+    description: Donnée sensible (accès restreint)
