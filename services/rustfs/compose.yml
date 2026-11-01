@@ -58,6 +58,11 @@ services:
       traefik.http.routers.rustfs-console.rule: Host(`rustfs.${DOMAINE}`)
       traefik.http.routers.rustfs-console.service: rustfs-console
       traefik.http.services.rustfs-console.loadbalancer.server.port: "9001"
+      # RustFS >= 1.0 sert sa console sous /rustfs/console/ et répond 403 à la
+      # racine : on redirige pour que http://rustfs.<domaine> ouvre la console.
+      traefik.http.routers.rustfs-console.middlewares: rustfs-console-racine
+      traefik.http.middlewares.rustfs-console-racine.redirectregex.regex: "^http://([^/]+)/?$$"
+      traefik.http.middlewares.rustfs-console-racine.redirectregex.replacement: "http://$${1}/rustfs/console/"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
       interval: 15s

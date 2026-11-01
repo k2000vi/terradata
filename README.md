@@ -39,10 +39,10 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Keycloak | http://auth.terradata.localhost | Identité unique (SSO), realm `terradata` |
 | Prefect | http://prefect.terradata.localhost | Orchestration des flows (SSO, groupe `administrateurs`) |
 | dbt docs | http://docs.terradata.localhost | Catalogue des modèles dbt (SSO) |
-| RustFS | http://rustfs.terradata.localhost | Console de la zone brute S3 (identifiants `S3_*` dans `.env`) |
+| RustFS | http://rustfs.terradata.localhost | Console de la zone brute S3 (pas d'OIDC dans RustFS : identifiants `S3_*` dans `.env`) |
 | Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard (SSO) |
 | PostgreSQL | `127.0.0.1:5432` | Base analytique et métadonnées |
-| API S3 | http://s3.terradata.localhost (ou `127.0.0.1:9000`) | Zone brute, pour `aws s3`, DuckDB, Polars |
+| API S3 | http://s3.terradata.localhost (ou `127.0.0.1:9000`) | Zone brute, pour `aws s3`, DuckDB, Polars — API signée, pas de page web (403 attendu dans un navigateur) |
 | Grafana | http://grafana.terradata.localhost | Métriques et logs (profil `observabilite`, OIDC) |
 | Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
 | Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
