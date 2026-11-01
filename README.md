@@ -47,6 +47,7 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
 | Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
 | Assistant IA | http://assistant.terradata.localhost | Chat avec la plateforme via MCP (profil `ia`, OIDC) |
+| OpenMetadata | http://catalogue.terradata.localhost | Catalogue de données : recherche, descriptions dbt, tests, lineage (profil `catalogue`, SSO) |
 
 Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
 affiche les comptes et ce que chacun peut voir.
@@ -170,6 +171,20 @@ modèle et par test avec les colonnes. Le résultat se lit sur http://lineage.te
 (graphe interactif, SSO) ou avec `python scripts/afficher_lineage.py`. Sans le profil
 `gouvernance`, les flows s'exécutent à l'identique, sans émettre
 ([ADR 0011](docs/adr/0011-dbt-docs-et-marquez.md)).
+
+## Catalogue : OpenMetadata (profil optionnel `catalogue`)
+
+```bash
+make demo-catalogue   # + ≈ 3,5 Go de RAM : OpenMetadata + OpenSearch ; à lancer avec core seul sur 16 Go
+```
+
+Pour les utilisateurs non développeurs : recherche plein texte, descriptions et tags
+hérités de dbt, résultats des tests de qualité et lineage modèle → modèle, sur
+http://catalogue.terradata.localhost (SSO puis compte `admin` d'OpenMetadata). L'ingestion
+tourne **sans Airflow** : un conteneur one-shot catalogue PostgreSQL (`brut`, `staging`,
+`marts`, `rls`) puis lit les artefacts dbt déjà produits par `make demo-donnees`. Marquez
+reste le lineage d'exécution, OpenMetadata le catalogue
+([ADR 0018](docs/adr/0018-openmetadata-profil-catalogue.md)).
 
 ## Qualité des données : dbt tests + dbt-expectations
 
@@ -350,8 +365,9 @@ Pourquoi MCP + Chainlit, et quelles limites : [ADR 0017](docs/adr/0017-agent-mcp
 
 Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
 (Redpanda, Console, Debezium, Bytewax, simulateur), `gouvernance` (Marquez),
-`observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters) et `ia`
-(Ollama, serveurs MCP, assistant Chainlit). Chaque profil est optionnel : les flows
+`observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters), `ia`
+(Ollama, serveurs MCP, assistant Chainlit) et `catalogue` (OpenMetadata, OpenSearch). Chaque
+profil est optionnel : les flows
 détectent l'absence de Marquez, d'Ollama ou d'Alertmanager et continuent sans eux. Les
 étapes suivantes sont décrites dans la [feuille de route](docs/feuille-de-route.md).
 
@@ -393,7 +409,8 @@ terradata/
 │   ├── loki/ · alloy/                                         # logs centralisés, collecte Docker + masquage
 │   ├── grafana/{compose.yml, provisioning/}                   # dashboards + datasources, SSO Keycloak
 │   ├── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
-│   └── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
+│   ├── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
+│   └── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
 ├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli
 │   └── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset (FastMCP)
 ├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros, packages.yml
@@ -427,7 +444,8 @@ make demo-observabilite  # profil observabilite : cibles Prometheus, alertes, lo
 make demo-ia       # profil ia : indexation de docs/ puis question à l'assistant documentaire
 make demo-assistant # profil ia : serveurs MCP + Chainlit, question à l'agent en CLI (QUESTION="…")
 make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation
-make sante PROFILS="core streaming gouvernance observabilite ia"
+make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt, résumé du catalogue
+make sante PROFILS="core streaming gouvernance observabilite ia catalogue"
 make dbt ARGS=...  # commande dbt dans le worker
 make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)
 make ps            # état et santé des conteneurs

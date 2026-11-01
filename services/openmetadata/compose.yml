@@ -1,0 +1,157 @@
+# ------------------------------------------------------------------------------
+# OpenMetadata — catalogue de données (profil optionnel `catalogue`, ADR 0018)
+# - opensearch              : index de recherche du catalogue (512 Mo de heap).
+# - openmetadata-migrate    : applique les migrations dans la base `openmetadata`
+#                             de l'instance PostgreSQL partagée, puis s'arrête.
+# - openmetadata            : serveur (API + interface), publié sur
+#                             catalogue.<domaine> derrière le SSO oauth2-proxy.
+# - openmetadata-ingestion  : conteneur one-shot (`docker compose run`) qui
+#                             catalogue PostgreSQL puis importe les artefacts dbt
+#                             (descriptions, tests, lineage). Pas d'Airflow.
+#
+# Empreinte ≈ 3,5 Go : à démarrer avec `core` seul (`make demo-catalogue`).
+# ------------------------------------------------------------------------------
+x-openmetadata-commun: &openmetadata-commun
+  image: openmetadata/server:${VERSION_OPENMETADATA}
+  profiles: ["catalogue"]
+  environment:
+    TZ: ${TZ}
+    OPENMETADATA_CLUSTER_NAME: terradata
+    SERVER_PORT: "8585"
+    SERVER_ADMIN_PORT: "8586"
+    LOG_LEVEL: INFO
+    OPENMETADATA_HEAP_OPTS: -Xms512m -Xmx1g
+    # Base de métadonnées : instance PostgreSQL unique, base dédiée (ADR 0013).
+    DB_DRIVER_CLASS: org.postgresql.Driver
+    DB_SCHEME: postgresql
+    DB_HOST: postgresql
+    DB_PORT: "5432"
+    OM_DATABASE: openmetadata
+    DB_USER: openmetadata
+    DB_USER_PASSWORD: ${PG_MDP_OPENMETADATA}
+    DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+    # Recherche : OpenSearch sans plugin de sécurité (réseau Docker interne).
+    SEARCH_TYPE: opensearch
+    ELASTICSEARCH_HOST: opensearch
+    ELASTICSEARCH_PORT: "9200"
+    ELASTICSEARCH_SCHEME: http
+    ELASTICSEARCH_INDEX_MAPPING_LANG: EN
+    # Authentification « basic » (admin local) : l'accès web est déjà protégé par
+    # Keycloak via oauth2-proxy (outil technique, ADR 0008). Pas d'auto-inscription.
+    AUTHENTICATION_PROVIDER: basic
+    AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
+    AUTHORIZER_ADMIN_PRINCIPALS: "[admin]"
+    AUTHORIZER_PRINCIPAL_DOMAIN: ${DOMAINE}
+    AUTHENTICATION_PUBLIC_KEYS: "[http://localhost:8585/api/v1/system/config/jwks]"
+    # Pas d'Airflow : l'ingestion est lancée par le conteneur openmetadata-ingestion.
+    PIPELINE_SERVICE_CLIENT_ENABLED: "false"
+    # Collecte Prometheus sur le port d'administration (/prometheus).
+    EVENT_MONITOR: prometheus
+    # Masque les mots de passe dans les réponses de l'API.
+    MASK_PASSWORDS_API: "true"
+  networks:
+    - terradata-net
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  opensearch:
+    image: opensearchproject/opensearch:${VERSION_OPENSEARCH}
+    container_name: terradata-opensearch
+    profiles: ["catalogue"]
+    environment:
+      TZ: ${TZ}
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+      bootstrap.memory_lock: "false"
+    volumes:
+      - opensearch-donnees:/usr/share/opensearch/data
+    networks:
+      - terradata-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9200/_cluster/health | grep -Eq '\"status\":\"(green|yellow)\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    mem_limit: 1g
+    cpus: 1.0
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  openmetadata-migrate:
+    <<: *openmetadata-commun
+    container_name: terradata-openmetadata-migrate
+    command: ["./bootstrap/openmetadata-ops.sh", "migrate"]
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 1536m
+
+  openmetadata:
+    <<: *openmetadata-commun
+    container_name: terradata-openmetadata
+    depends_on:
+      openmetadata-migrate:
+        condition: service_completed_successfully
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.openmetadata.rule: Host(`catalogue.${DOMAINE}`)
+      traefik.http.routers.openmetadata.middlewares: sso@docker
+      traefik.http.services.openmetadata.loadbalancer.server.port: "8585"
+    healthcheck:
+      # Port d'administration Dropwizard : /healthcheck agrège base et verrous.
+      # L'image (Alpine) n'a pas curl : wget BusyBox.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8586/healthcheck | grep -q '\"healthy\":true' || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+    mem_limit: 2g
+    cpus: 2.0
+    restart: unless-stopped
+
+  # Lancé à la demande : `docker compose --profile core --profile catalogue run --rm openmetadata-ingestion`
+  # (cible `make demo-catalogue`). Le script attend que le serveur soit sain.
+  openmetadata-ingestion:
+    image: openmetadata/ingestion-base:${VERSION_OPENMETADATA}
+    container_name: terradata-openmetadata-ingestion
+    profiles: ["catalogue"]
+    depends_on:
+      openmetadata:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      PYTHONUNBUFFERED: "1"
+      OPENMETADATA_URL: http://openmetadata:8585/api
+      OPENMETADATA_ADMIN_MDP: ${OPENMETADATA_ADMIN_MDP}
+      DOMAINE: ${DOMAINE}
+      # Rôle PostgreSQL en lecture seule dédié au catalogue (ADR 0013).
+      CATALOGUE_PG_MDP: ${PG_MDP_CATALOGUE}
+      CATALOGUE_SCHEMAS: ${CATALOGUE_SCHEMAS:-brut,staging,marts,rls}
+      DBT_TARGET: /opt/dbt/target
+    command: ["python", "-X", "utf8", "/opt/catalogue/ingerer.py"]
+    volumes:
+      - ./services/openmetadata/catalogue:/opt/catalogue:ro
+      - ./dbt/target:/opt/dbt/target:ro
+    networks:
+      - terradata-net
+    restart: "no"
+    mem_limit: 1g
+    cpus: 1.0
+
+volumes:
+  opensearch-donnees:
+    name: terradata-opensearch-donnees

@@ -38,7 +38,8 @@ def generer_mot_de_passe(longueur: int = 32) -> str:
 def remplacer_marqueurs(contenu: str) -> str:
     """Remplace chaque `changez-moi` par un secret différent.
 
-    La clé Superset reçoit 64 caractères car Flask recommande une clé longue.
+    La clé Superset reçoit 64 caractères car Flask recommande une clé longue ;
+    le mot de passe admin OpenMetadata reçoit un suffixe `!` (caractère spécial exigé).
 
     Args:
         contenu: Texte du fichier `.env.example`.
@@ -50,7 +51,10 @@ def remplacer_marqueurs(contenu: str) -> str:
     for ligne in contenu.splitlines():
         if MARQUEUR in ligne:
             longueur = 64 if "SECRET_KEY" in ligne else 32
-            ligne = ligne.replace(MARQUEUR, generer_mot_de_passe(longueur))
+            secret = generer_mot_de_passe(longueur)
+            if ligne.startswith("OPENMETADATA_ADMIN_MDP"):
+                secret += "!"
+            ligne = ligne.replace(MARQUEUR, secret)
         lignes_resultat.append(ligne)
     return "\n".join(lignes_resultat) + "\n"
 

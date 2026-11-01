@@ -72,7 +72,7 @@ def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> l
         ServiceWeb("oauth2-proxy (SSO)", "sso", "/ping"),
         ServiceWeb("Prefect (orchestration)", "prefect", "/api/health", sso),
         ServiceWeb("Superset (dataviz)", "superset", "/health", sso),
-        ServiceWeb("dbt docs (catalogue)", "docs", "/sante", sso),
+        ServiceWeb("dbt docs (documentation)", "docs", "/sante", sso),
         ServiceWeb("RustFS (console S3)", "rustfs", "/rustfs/console/health", s3),
         ServiceWeb("RustFS (API S3)", "s3", "/health"),
         ServiceWeb("Redpanda Console (topics)", "redpanda", "/admin/health", sso, profil="streaming"),
@@ -84,6 +84,13 @@ def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> l
         ServiceWeb("ntfy (notifications)", "ntfy", "/v1/health", sso, profil="observabilite"),
         ServiceWeb("Ollama (API modèles)", "ollama", "/api/tags", sso, profil="ia"),
         ServiceWeb("Assistant IA (Chainlit)", "assistant", "/", sso, profil="ia"),
+        ServiceWeb(
+            "OpenMetadata (catalogue)",
+            "catalogue",
+            "/api/v1/system/version",
+            f"{sso} puis admin / {env.get('OPENMETADATA_ADMIN_MDP', '(voir .env)')}",
+            profil="catalogue",
+        ),
     ]
     return [service for service in tous if service.profil in profils]
 

@@ -8,9 +8,9 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-incident dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident dbt up down ps logs sante clean lint test
 
-PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia
+PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue
 
 aide: ## Affiche cette aide
 	@$(PYTHON) scripts/afficher_aide.py Makefile
@@ -78,6 +78,11 @@ demo-assistant: ## Démarre l'assistant conversationnel (serveurs MCP + Chainlit
 	docker exec terradata-assistant python -X utf8 -m assistant.cli "$(or $(QUESTION),Quelles sont les 5 communes les plus peuplées et dans quelle intercommunalité ?)"
 	@$(PYTHON) scripts/afficher_acces.py --profils core ia
 
+demo-catalogue: ## Démarre OpenMetadata (profil catalogue, ≈ 3,5 Go) et catalogue PostgreSQL + dbt (descriptions, tests, lineage)
+	$(COMPOSE) --profile core --profile catalogue up -d --build --wait
+	$(COMPOSE) --profile core --profile catalogue run --rm openmetadata-ingestion
+	@$(PYTHON) scripts/afficher_acces.py --profils core catalogue
+
 demo-incident: ## Provoque un échec dbt (donnée invalide) -> diagnostic IA -> alerte ntfy ; puis répare
 	@$(PYTHON) scripts/afficher_incident.py --provoquer
 	-docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
@@ -109,8 +114,8 @@ clean: ## Arrête tout ET supprime les volumes (destructif, demande confirmation
 	$(COMPOSE) --profile "*" down -v --remove-orphans
 
 lint: ## Vérifie le code Python (ruff) et la configuration Compose
-	ruff check scripts flows streaming assistant services/debezium services/keycloak/realm tests
-	ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm tests
+	ruff check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue tests
+	ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue tests
 	@$(COMPOSE) $(PROFILS_TOUS) config --quiet
 
 test: ## Lance les tests Python

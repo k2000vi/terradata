@@ -49,6 +49,10 @@ creer_role nifi_registry   "$PG_MDP_NIFI_REGISTRY"
 creer_role streaming       "$PG_MDP_STREAMING"
 creer_role grafana         "$PG_MDP_GRAFANA"
 creer_role assistant       "$PG_MDP_ASSISTANT"
+# Catalogue OpenMetadata (profil catalogue, ADR 0018) : base de métadonnées
+# `openmetadata` + rôle `catalogue` qui lit le schéma des tables de analytic.
+creer_role openmetadata    "$PG_MDP_OPENMETADATA"
+creer_role catalogue       "$PG_MDP_CATALOGUE"
 
 # Debezium lit le WAL : il lui faut l'attribut REPLICATION (pas superuser).
 creer_role debezium        "$PG_MDP_DEBEZIUM"
@@ -61,6 +65,7 @@ creer_base_dediee keycloak       keycloak
 creer_base_dediee marquez        marquez
 creer_base_dediee nifi_registry  nifi_registry
 creer_base_dediee grafana        grafana
+creer_base_dediee openmetadata   openmetadata
 
 # Grafana lit les tables Prefect (dashboards « Prefect & dbt ») en lecture seule.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname prefect <<'SQL'
@@ -85,7 +90,15 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     CREATE SCHEMA rls     AUTHORIZATION dbt;
     CREATE SCHEMA rag     AUTHORIZATION dbt;
 
-    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana, assistant;
+    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana, assistant, catalogue;
+
+    -- catalogue (OpenMetadata) lit les métadonnées des couches dbt et de rls ; SELECT
+    -- sur les tables pour que le profilage reste possible si on l'active.
+    GRANT USAGE ON SCHEMA brut, staging, marts, rls TO catalogue;
+    ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA staging, marts, rls
+        GRANT SELECT ON TABLES TO catalogue;
+    ALTER DEFAULT PRIVILEGES FOR ROLE prefect_worker IN SCHEMA brut
+        GRANT SELECT ON TABLES TO catalogue;
 
     -- grafana (dashboards métier) et assistant (serveur MCP, ADR 0017) lisent les marts.
     GRANT USAGE ON SCHEMA marts TO grafana, assistant;

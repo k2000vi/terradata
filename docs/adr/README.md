@@ -22,3 +22,4 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | [0015](0015-rustfs-plutot-que-minio.md) | RustFS plutôt que MinIO pour la zone brute S3 | accepté |
 | [0016](0016-nifi-reporte.md) | NiFi reporté : Prefect + Polars couvrent l'ingestion | accepté |
 | [0017](0017-agent-mcp-chainlit.md) | Assistant conversationnel : serveurs MCP + Chainlit | accepté |
+| [0018](0018-openmetadata-profil-catalogue.md) | OpenMetadata en profil optionnel `catalogue`, complémentaire de Marquez | accepté |
