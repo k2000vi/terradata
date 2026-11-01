@@ -1,0 +1,84 @@
+# Configuration Prometheus de terradata.
+# Chaque cible porte un label `critique` : "oui" pour les services du profil core
+# (une alerte part s'ils tombent), "non" pour les profils optionnels (streaming,
+# gouvernance, ia) qui peuvent légitimement être arrêtés.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    projet: terradata
+
+rule_files:
+  - /etc/prometheus/regles/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: { critique: "non" }
+
+  - job_name: traefik
+    static_configs:
+      - targets: ["traefik:8082"]
+        labels: { critique: "oui" }
+
+  - job_name: prefect
+    metrics_path: /api/metrics
+    static_configs:
+      - targets: ["prefect-server:4200"]
+        labels: { critique: "oui" }
+
+  - job_name: keycloak
+    static_configs:
+      - targets: ["keycloak:9000"]
+        labels: { critique: "oui" }
+
+  - job_name: postgresql
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels: { critique: "oui" }
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels: { critique: "non" }
+    metric_relabel_configs:
+      # Ne garde que les conteneurs Compose (pas les cgroups système) et expose
+      # le nom du service dans un label court.
+      - source_labels: [container_label_com_docker_compose_service]
+        regex: ""
+        action: drop
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: service
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+        labels: { critique: "non" }
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
+        labels: { critique: "non" }
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+        labels: { critique: "non" }
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+        labels: { critique: "non" }
+
+  # Profil streaming : Redpanda publie ses métriques « publiques » (lag, débit).
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    static_configs:
+      - targets: ["redpanda:9644"]
+        labels: { critique: "non" }

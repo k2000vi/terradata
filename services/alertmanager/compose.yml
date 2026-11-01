@@ -1,0 +1,86 @@
+# ------------------------------------------------------------------------------
+# Alertmanager + ntfy — routage et notification des alertes (profil observabilite)
+# - alertmanager : reçoit les alertes de Prometheus et du flow diagnostic-incident,
+#                  les regroupe et les envoie au webhook ntfy.
+# - ntfy         : serveur de notifications auto-hébergé ; le sujet `terradata`
+#                  se lit dans le navigateur (ntfy.<domaine>) ou sur mobile.
+#                  En production, remplacer le receiver par Teams, Mattermost ou
+#                  un courriel : seul alertmanager.yml change.
+# ------------------------------------------------------------------------------
+services:
+  alertmanager:
+    image: prom/alertmanager:${VERSION_ALERTMANAGER}
+    container_name: terradata-alertmanager
+    profiles: ["observabilite"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=http://alertes.${DOMAINE}${SUFFIXE_PORT:-}
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ./services/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-donnees:/alertmanager
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.alertmanager.rule: Host(`alertes.${DOMAINE}`)
+      traefik.http.routers.alertmanager.middlewares: sso@docker
+      traefik.http.services.alertmanager.loadbalancer.server.port: "9093"
+    healthcheck:
+      test: ["CMD", "amtool", "check-config", "/etc/alertmanager/alertmanager.yml"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ntfy:
+    image: binwiederhier/ntfy:${VERSION_NTFY}
+    container_name: terradata-ntfy
+    profiles: ["observabilite"]
+    command: serve
+    environment:
+      TZ: ${TZ}
+      NTFY_BASE_URL: http://ntfy.${DOMAINE}${SUFFIXE_PORT:-}
+      NTFY_LISTEN_HTTP: ":80"
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_CACHE_DURATION: 72h
+      NTFY_BEHIND_PROXY: "true"
+      # Les templates permettent de reformater le JSON d'Alertmanager en message lisible.
+      NTFY_ENABLE_LOGIN: "false"
+    volumes:
+      - ntfy-cache:/var/cache/ntfy
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.ntfy.rule: Host(`ntfy.${DOMAINE}`)
+      traefik.http.routers.ntfy.middlewares: sso@docker
+      traefik.http.services.ntfy.loadbalancer.server.port: "80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/v1/health | grep -q '\"healthy\":true'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  alertmanager-donnees:
+    name: terradata-alertmanager-donnees
+  ntfy-cache:
+    name: terradata-ntfy-cache

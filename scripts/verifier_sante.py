@@ -5,6 +5,7 @@ permet d'utiliser le script dans la CI (`make sante`).
 """
 
 import argparse
+import http.client
 import sys
 import urllib.error
 import urllib.request
@@ -56,6 +57,8 @@ def verifier_http(url: str, hote: str) -> tuple[bool, str]:
         return False, f"HTTP {erreur.code}"
     except urllib.error.URLError as erreur:
         return False, f"injoignable ({erreur.reason})"
+    except http.client.HTTPException as erreur:
+        return False, f"réponse invalide ({erreur.__class__.__name__})"
     except TimeoutError:
         return False, f"pas de réponse en {DELAI_SECONDES}s"
 

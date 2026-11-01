@@ -1,0 +1,50 @@
+# ------------------------------------------------------------------------------
+# Alloy — collecteur de logs des conteneurs Docker vers Loki (profil observabilite)
+# Alloy découvre les conteneurs du projet via le socket Docker (lecture seule),
+# lit leur sortie standard, masque les secrets évidents puis pousse vers Loki.
+# Alloy remplace Promtail, déprécié par Grafana depuis 2025.
+# ------------------------------------------------------------------------------
+services:
+  alloy:
+    image: grafana/alloy:${VERSION_ALLOY}
+    container_name: terradata-alloy
+    profiles: ["observabilite"]
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ./services/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-donnees:/var/lib/alloy/data
+    networks:
+      - terradata-net
+    depends_on:
+      loki:
+        condition: service_started
+    healthcheck:
+      # L'image n'a ni wget ni curl : requête HTTP minimale via bash (/dev/tcp).
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q 200
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 256m
+    cpus: 0.25
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  alloy-donnees:
+    name: terradata-alloy-donnees

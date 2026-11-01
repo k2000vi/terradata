@@ -1,0 +1,477 @@
+{
+  "uid": "terradata-prefect-dbt",
+  "title": "terradata — Prefect & dbt",
+  "tags": [
+    "terradata"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 25,
+      "type": "row",
+      "title": "Prefect — exécutions des flows",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 26,
+      "title": "Réussites (24 h)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-prefect"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-prefect"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT count(*) AS \"réussites\"\nFROM flow_run\nWHERE state_type = 'COMPLETED'\n  AND start_time >= now() - interval '24 hours'\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 27,
+      "title": "Échecs (24 h)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-prefect"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-prefect"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT count(*) AS \"échecs\"\nFROM flow_run\nWHERE state_type IN ('FAILED', 'CRASHED')\n  AND start_time >= now() - interval '24 hours'\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 28,
+      "title": "Répartition des états (période)",
+      "type": "piechart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-prefect"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-prefect"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT state_type AS \"état\", count(*) AS \"nombre\"\nFROM flow_run\nWHERE start_time >= $__timeFrom() AND start_time <= $__timeTo()\nGROUP BY state_type\nORDER BY 2 DESC\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "title": "Exécutions par heure et par état",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-prefect"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-prefect"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT date_trunc('hour', start_time) AS \"time\",\n       state_type AS metric,\n       count(*) AS valeur\nFROM flow_run\nWHERE start_time >= $__timeFrom() AND start_time <= $__timeTo()\nGROUP BY 1, 2\nORDER BY 1\n",
+          "format": "time_series",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "stacking": "normal"
+      }
+    },
+    {
+      "id": 30,
+      "title": "Durées par flow (période)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-prefect"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-prefect"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT f.name AS \"flow\",\n       count(*) AS \"exécutions\",\n       round(avg(fr.total_run_time)::numeric, 1) AS \"durée moyenne (s)\",\n       round(max(fr.total_run_time)::numeric, 1) AS \"durée max (s)\",\n       sum(CASE WHEN fr.state_type = 'FAILED' THEN 1 ELSE 0 END) AS \"échecs\"\nFROM flow_run fr\nJOIN flow f ON f.id = fr.flow_id\nWHERE fr.start_time >= $__timeFrom() AND fr.start_time <= $__timeTo()\nGROUP BY f.name\nORDER BY 2 DESC\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 31,
+      "title": "Dernières exécutions",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-prefect"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 13
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-prefect"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT fr.start_time AS \"début\",\n       f.name AS \"flow\",\n       fr.name AS \"exécution\",\n       fr.state_type AS \"état\",\n       round(fr.total_run_time::numeric, 1) AS \"durée (s)\"\nFROM flow_run fr\nJOIN flow f ON f.id = fr.flow_id\nWHERE fr.start_time IS NOT NULL\nORDER BY fr.start_time DESC\nLIMIT 30\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "état"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "COMPLETED": {
+                        "color": "green",
+                        "text": "Réussi"
+                      },
+                      "FAILED": {
+                        "color": "red",
+                        "text": "Échec"
+                      },
+                      "CRASHED": {
+                        "color": "red",
+                        "text": "Crash"
+                      },
+                      "RUNNING": {
+                        "color": "blue",
+                        "text": "En cours"
+                      },
+                      "SCHEDULED": {
+                        "color": "grey",
+                        "text": "Planifié"
+                      },
+                      "PENDING": {
+                        "color": "grey",
+                        "text": "En attente"
+                      },
+                      "CANCELLED": {
+                        "color": "orange",
+                        "text": "Annulé"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 32,
+      "type": "row",
+      "title": "dbt — données produites (base analytic)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 33,
+      "title": "Communes dans marts.dim_communes",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"communes\" FROM marts.dim_communes",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 34,
+      "title": "Tables et vues par schéma",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 23,
+        "w": 9,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT table_schema AS \"schéma\", table_type AS \"type\", count(*) AS \"nombre\"\nFROM information_schema.tables\nWHERE table_schema IN ('brut', 'staging', 'marts', 'rls', 'rag', 'operationnel')\nGROUP BY 1, 2\nORDER BY 1, 2\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 35,
+      "title": "Volume par schéma",
+      "type": "bargauge",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 23,
+        "w": 9,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "\nSELECT n.nspname AS \"schéma\", sum(pg_total_relation_size(c.oid))::bigint AS \"octets\"\nFROM pg_class c\nJOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE n.nspname IN ('brut', 'staging', 'marts', 'rls', 'rag', 'operationnel')\n  AND c.relkind IN ('r', 'm')\nGROUP BY 1\nORDER BY 2 DESC\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    }
+  ]
+}

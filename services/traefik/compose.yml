@@ -20,6 +20,11 @@ services:
       - --ping=true
       - --log.level=INFO
       - --accesslog=true
+      # Métriques Prometheus sur un entrypoint interne dédié (non publié).
+      - --metrics.prometheus=true
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus.entrypoint=metrics
+      - --metrics.prometheus.addServicesLabels=true
     ports:
       - "${PORT_HTTP}:${PORT_HTTP}"
     volumes:

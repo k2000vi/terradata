@@ -1,0 +1,71 @@
+// -----------------------------------------------------------------------------
+// Alloy — collecte des logs Docker du projet terradata vers Loki
+// Pipeline : découverte Docker → étiquetage → lecture des logs → masquage → Loki
+// -----------------------------------------------------------------------------
+
+// 1. Découverte des conteneurs via le socket Docker (lecture seule).
+discovery.docker "conteneurs" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "15s"
+}
+
+// 2. Étiquetage : on ne garde que les conteneurs du projet et on expose
+//    des labels lisibles (service, conteneur) issus des labels Compose.
+discovery.relabel "terradata" {
+  targets = discovery.docker.conteneurs.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "terradata"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "conteneur"
+  }
+
+  rule {
+    target_label = "projet"
+    replacement  = "terradata"
+  }
+}
+
+// 3. Lecture de la sortie standard des conteneurs retenus.
+loki.source.docker "conteneurs" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.terradata.output
+  forward_to    = [loki.process.masquage.receiver]
+  relabel_rules = discovery.relabel.terradata.rules
+}
+
+// 4. Masquage des secrets évidents avant stockage (défense en profondeur :
+//    aucun service ne devrait logger un mot de passe, mais on ne prend pas le risque).
+loki.process "masquage" {
+  forward_to = [loki.write.loki.receiver]
+
+  // Seul le groupe capturé (la valeur) est remplacé, la clé reste lisible.
+  stage.replace {
+    expression = "(?i)(?:password|passwd|mot_de_passe|secret|token|api[_-]?key)\\s*[=:]\\s*\"?([^\\s\"&,]+)"
+    replace    = "***"
+  }
+
+  // URL de connexion : postgresql://utilisateur:motdepasse@hote → ***
+  stage.replace {
+    expression = "(?i)[a-z0-9+]+://[^:/\\s]+:([^@\\s]+)@"
+    replace    = "***"
+  }
+}
+
+// 5. Envoi vers Loki.
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

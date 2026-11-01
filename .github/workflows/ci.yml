@@ -23,7 +23,7 @@ jobs:
       - name: Valider la configuration Compose
         run: |
           cp .env.example .env
-          docker compose --profile core --profile streaming --profile gouvernance config --quiet
+          docker compose --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia config --quiet
 
   demo:
     name: Démarrage du socle et vérification de santé

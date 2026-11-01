@@ -81,3 +81,28 @@ deployments:
     work_pool:
       name: demo
     tags: ["demo", "cdc"]
+
+  - name: demo
+    description: Découpe docs/ et README en chunks, calcule les embeddings Ollama (bge-m3) et alimente rag.documents.
+    entrypoint: ia/indexer_documentation.py:indexer_documentation
+    work_pool:
+      name: demo
+    tags: ["demo", "ia"]
+
+  - name: demo
+    description: Répond à une question sur la plateforme en s'appuyant sur la documentation indexée (RAG).
+    entrypoint: ia/repondre.py:question_documentation
+    parameters:
+      question: "Comment la RLS Superset est-elle configurée ?"
+    work_pool:
+      name: demo
+    tags: ["demo", "ia"]
+
+  - name: demo
+    description: Déclenché automatiquement quand un flow échoue - lit ses logs, consulte la doc (RAG), publie un diagnostic et une alerte.
+    entrypoint: ia/diagnostic.py:diagnostic_incident
+    parameters:
+      id_flow_run: "00000000-0000-0000-0000-000000000000"
+    work_pool:
+      name: demo
+    tags: ["ia", "incident"]

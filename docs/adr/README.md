@@ -13,8 +13,8 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | [0006](0006-rls-superset-alimentee-par-dbt.md) | RLS côté Superset alimentée par dbt | accepté |
 | 0007 | PostgreSQL « tout-en-un » (TimescaleDB, PostGIS, pgvector) | à rédiger |
 | [0008](0008-keycloak-identite.md) | Keycloak pour l'identité, oauth2-proxy devant les outils techniques | accepté |
-| 0009 | IA locale CPU plutôt qu'API externe | à rédiger |
-| 0010 | Loki plutôt qu'Elastic | à rédiger |
+| [0009](0009-ia-locale-cpu.md) | IA locale CPU (Ollama) plutôt qu'API externe | accepté |
+| [0010](0010-loki-plutot-qu-elastic.md) | Loki + Alloy plutôt qu'Elastic pour les logs | accepté |
 | [0011](0011-dbt-docs-et-marquez.md) | dbt docs + Marquez (OpenLineage) plutôt qu'OpenMetadata | accepté |
 | [0012](0012-secrets-sops-age.md) | sops + age plutôt que Vault | accepté |
 | [0013](0013-instance-postgresql-unique.md) | Une instance PostgreSQL unique, une base par service | accepté |

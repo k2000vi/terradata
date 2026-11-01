@@ -27,10 +27,17 @@ creer_base_dediee() {
   psql_super -v base="$base" -v proprio="$proprietaire" <<'SQL'
     SELECT format('CREATE DATABASE %I OWNER %I ENCODING UTF8', :'base', :'proprio') \gexec
     SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'base') \gexec
+    -- L'exporter Prometheus découvre toutes les bases : il doit pouvoir s'y connecter.
+    SELECT format('GRANT CONNECT ON DATABASE %I TO exporter', :'base') \gexec
 SQL
 }
 
 echo ">> Rôles des services"
+# L'exporter Prometheus lit les vues statistiques : pg_monitor suffit.
+# Créé en premier : chaque base dédiée lui accorde CONNECT à sa création.
+creer_role exporter        "$PG_MDP_EXPORTER"
+psql_super -c 'GRANT pg_monitor TO exporter'
+
 creer_role dbt             "$PG_MDP_DBT"
 creer_role prefect_worker  "$PG_MDP_PREFECT_WORKER"
 creer_role superset_ro     "$PG_MDP_SUPERSET_RO"
@@ -40,6 +47,7 @@ creer_role keycloak        "$PG_MDP_KEYCLOAK"
 creer_role marquez         "$PG_MDP_MARQUEZ"
 creer_role nifi_registry   "$PG_MDP_NIFI_REGISTRY"
 creer_role streaming       "$PG_MDP_STREAMING"
+creer_role grafana         "$PG_MDP_GRAFANA"
 
 # Debezium lit le WAL : il lui faut l'attribut REPLICATION (pas superuser).
 creer_role debezium        "$PG_MDP_DEBEZIUM"
@@ -51,6 +59,15 @@ creer_base_dediee superset       superset
 creer_base_dediee keycloak       keycloak
 creer_base_dediee marquez        marquez
 creer_base_dediee nifi_registry  nifi_registry
+creer_base_dediee grafana        grafana
+
+# Grafana lit les tables Prefect (dashboards « Prefect & dbt ») en lecture seule.
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname prefect <<'SQL'
+    GRANT CONNECT ON DATABASE prefect TO grafana;
+    GRANT USAGE ON SCHEMA public TO grafana;
+    ALTER DEFAULT PRIVILEGES FOR ROLE prefect IN SCHEMA public
+        GRANT SELECT ON TABLES TO grafana;
+SQL
 
 echo ">> Base analytique"
 creer_base_dediee analytic dbt
@@ -67,7 +84,12 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     CREATE SCHEMA rls     AUTHORIZATION dbt;
     CREATE SCHEMA rag     AUTHORIZATION dbt;
 
-    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium;
+    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana;
+
+    -- grafana lit les marts pour les dashboards métier (lecture seule).
+    GRANT USAGE ON SCHEMA marts TO grafana;
+    ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA marts
+        GRANT SELECT ON TABLES TO grafana;
 
     -- prefect_worker charge les données brutes et les embeddings.
     GRANT USAGE, CREATE ON SCHEMA brut, rag TO prefect_worker;

@@ -1,0 +1,46 @@
+# ------------------------------------------------------------------------------
+# Alertmanager — routage des alertes vers ntfy
+# Les alertes proviennent de Prometheus (règles services/prometheus/regles/) et
+# du flow Prefect `diagnostic-incident` (POST /api/v2/alerts).
+# ntfy reformate le JSON Alertmanager grâce à son template prédéfini
+# `?template=alertmanager` (ntfy >= 2.14).
+# Pour changer de canal (Teams, Mattermost, courriel), seul ce fichier change.
+# ------------------------------------------------------------------------------
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ntfy-avertissement
+  # Regroupement par nom d'alerte et service pour éviter les rafales.
+  group_by: [alertname, service]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity = critical
+      receiver: ntfy-critique
+      repeat_interval: 1h
+    - matchers:
+        - origine = prefect
+      receiver: ntfy-critique
+      group_by: [alertname, flow]
+      group_wait: 0s
+
+receivers:
+  - name: ntfy-critique
+    webhook_configs:
+      - url: http://ntfy/terradata?template=alertmanager&priority=high&tags=rotating_light
+        send_resolved: true
+  - name: ntfy-avertissement
+    webhook_configs:
+      - url: http://ntfy/terradata?template=alertmanager&priority=default&tags=warning
+        send_resolved: true
+
+inhibit_rules:
+  # Si un service est indisponible, inutile de notifier aussi ses alertes secondaires.
+  - source_matchers:
+      - alertname = ServiceIndisponible
+    target_matchers:
+      - severity = warning
+    equal: [service]

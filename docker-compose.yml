@@ -10,7 +10,9 @@
 #                 Prefect (+ dbt), Superset, docs dbt (~6,5 Go)
 #   streaming     Redpanda + Console, Debezium (CDC), Bytewax, simulateur IoT (~3,5 Go)
 #   gouvernance   Marquez (lineage OpenLineage) (~1 Go)
-#   (à venir)     ia, observabilite, ingestion (NiFi, ADR 0016)
+#   observabilite Prometheus, Grafana, Loki, Alloy, Alertmanager, ntfy (~1,5 Go)
+#   ia            Ollama (modèles locaux CPU, ~6 Go en charge)
+#   (à venir)     ingestion (NiFi, ADR 0016)
 # ------------------------------------------------------------------------------
 name: terradata
 
@@ -38,6 +40,18 @@ include:
   - path: services/streaming/compose.yml
     project_directory: .
   - path: services/marquez/compose.yml
+    project_directory: .
+  - path: services/prometheus/compose.yml
+    project_directory: .
+  - path: services/alertmanager/compose.yml
+    project_directory: .
+  - path: services/loki/compose.yml
+    project_directory: .
+  - path: services/alloy/compose.yml
+    project_directory: .
+  - path: services/grafana/compose.yml
+    project_directory: .
+  - path: services/ollama/compose.yml
     project_directory: .
 
 networks:

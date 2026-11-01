@@ -1,0 +1,72 @@
+# ------------------------------------------------------------------------------
+# Ollama — modèles de langage locaux, exécution CPU (profil ia, ADR 0009)
+# Au démarrage, l'entrypoint lance le serveur puis télécharge les deux modèles
+# (embeddings bge-m3 ~1,2 Go, génération qwen3:4b-instruct ~2,5 Go) s'ils manquent :
+# le premier démarrage prend plusieurs minutes selon la connexion.
+# OLLAMA_CPUS borne le conteneur ET le nombre de threads llama.cpp (num_thread côté
+# client) : sans cela, llama.cpp lance un thread par cœur de la machine et le quota
+# cgroup les étrangle (mesuré : 8× plus lent).
+# L'API n'est pas exposée publiquement : les flows Prefect et l'agent (J7)
+# l'appellent via http://ollama:11434 sur le réseau interne ; l'interface
+# ollama.<domaine> (derrière SSO) sert uniquement à vérifier /api/tags.
+# ------------------------------------------------------------------------------
+services:
+  ollama:
+    image: ollama/ollama:${VERSION_OLLAMA}
+    container_name: terradata-ollama
+    profiles: ["ia"]
+    environment:
+      TZ: ${TZ}
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_MAX_LOADED_MODELS: "2"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MODELE_EMBEDDING: ${OLLAMA_MODELE_EMBEDDING:-bge-m3}
+      OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve &
+        PID_SERVEUR=$$!
+        echo ">> attente du serveur Ollama"
+        until ollama list > /dev/null 2>&1; do sleep 2; done
+        for modele in "$$OLLAMA_MODELE_EMBEDDING" "$$OLLAMA_MODELE_GENERATION"; do
+          if ollama list | grep -q "^$$modele"; then
+            echo ">> modèle déjà présent : $$modele"
+          else
+            echo ">> téléchargement du modèle : $$modele"
+            ollama pull "$$modele"
+          fi
+        done
+        echo ">> modèles prêts"
+        wait $$PID_SERVEUR
+    volumes:
+      - ollama-modeles:/root/.ollama
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.ollama.rule: Host(`ollama.${DOMAINE}`)
+      traefik.http.routers.ollama.middlewares: sso@docker
+      traefik.http.services.ollama.loadbalancer.server.port: "11434"
+    healthcheck:
+      # Sain uniquement quand les deux modèles sont téléchargés.
+      test:
+        - CMD-SHELL
+        - ollama list | grep -q "^$${OLLAMA_MODELE_EMBEDDING}" && ollama list | grep -q "^$${OLLAMA_MODELE_GENERATION}"
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 900s
+    mem_limit: 8g
+    cpus: ${OLLAMA_CPUS:-4}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ollama-modeles:
+    name: terradata-ollama-modeles

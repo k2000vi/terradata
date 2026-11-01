@@ -25,6 +25,8 @@ services:
       PG_MDP_NIFI_REGISTRY: ${PG_MDP_NIFI_REGISTRY}
       PG_MDP_STREAMING: ${PG_MDP_STREAMING}
       PG_MDP_DEBEZIUM: ${PG_MDP_DEBEZIUM}
+      PG_MDP_EXPORTER: ${PG_MDP_EXPORTER}
+      PG_MDP_GRAFANA: ${PG_MDP_GRAFANA}
     command:
       - postgres
       - -c

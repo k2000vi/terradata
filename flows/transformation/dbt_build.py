@@ -15,6 +15,7 @@ from pathlib import Path
 from prefect import flow, get_run_logger, task
 from prefect.artifacts import create_markdown_artifact
 
+from outils.incident import signaler_incident
 from outils.lineage import lineage_actif
 
 DOSSIER_PROJET = Path(os.environ.get("DBT_PROJECT_DIR", "/opt/prefect/dbt"))
@@ -130,7 +131,7 @@ def publier_rapport(code_retour: int) -> dict[str, int]:
     return compteurs
 
 
-@flow(name="transformation-dbt")
+@flow(name="transformation-dbt", on_failure=[signaler_incident])
 def transformation_dbt(selection: str | None = None, generer_docs: bool = True) -> dict[str, int]:
     """Construit les modèles dbt, exécute les tests, publie le rapport et les docs.
 

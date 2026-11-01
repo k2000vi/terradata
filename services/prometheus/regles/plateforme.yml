@@ -1,0 +1,88 @@
+# Règles d'alerte de la plateforme. Deux niveaux :
+#   critical : action immédiate (service du socle indisponible, base saturée)
+#   warning  : à regarder dans la journée (ressources, latence, incident métier)
+# Les incidents Prefect (flow Failed) sont envoyés directement à Alertmanager par
+# le flow `diagnostic-incident`, sans passer par une métrique.
+groups:
+  - name: disponibilite
+    rules:
+      - alert: ServiceIndisponible
+        expr: up{critique="oui"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} ne répond plus"
+          description: "La cible {{ $labels.instance }} (job {{ $labels.job }}) est injoignable depuis 2 minutes."
+
+      - alert: CibleInjoignable
+        expr: up{critique="non"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} injoignable (profil optionnel ?)"
+          description: "La cible {{ $labels.instance }} est injoignable depuis 10 minutes. Normal si le profil n'est pas démarré."
+
+  - name: postgresql
+    rules:
+      - alert: PostgresqlConnexionsSaturees
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL : plus de 80 % des connexions utilisées"
+          description: "{{ $value | humanizePercentage }} des connexions sont occupées. Vérifier les pools (Superset, Prefect) ou augmenter max_connections."
+
+      - alert: PostgresqlTransactionsLongues
+        expr: max(pg_stat_activity_max_tx_duration{state="active"}) > 300
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL : une transaction dure depuis plus de 5 minutes"
+          description: "Durée maximale observée : {{ $value | humanizeDuration }}. Probable dbt build long ou verrou."
+
+      - alert: PostgresqlDeadlocks
+        expr: increase(pg_stat_database_deadlocks[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL : deadlock sur {{ $labels.datname }}"
+          description: "{{ $value }} deadlock(s) en 15 minutes sur la base {{ $labels.datname }}."
+
+  - name: ressources
+    rules:
+      - alert: ConteneurMemoireProcheLimite
+        expr: >
+          container_memory_working_set_bytes{service!=""}
+            / container_spec_memory_limit_bytes{service!=""} > 0.9
+          and container_spec_memory_limit_bytes{service!=""} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} utilise plus de 90 % de sa mémoire"
+          description: "Le conteneur {{ $labels.service }} est à {{ $value | humanizePercentage }} de sa limite mem_limit : risque d'OOM kill."
+
+      - alert: ConteneurRedemarreEnBoucle
+        expr: changes(container_start_time_seconds{service!=""}[30m]) > 3
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} redémarre en boucle"
+          description: "Plus de 3 démarrages en 30 minutes pour {{ $labels.service }} : voir `make logs SERVICE={{ $labels.service }}`."
+
+  - name: http
+    rules:
+      - alert: ErreursHttp5xx
+        expr: >
+          sum by (service) (rate(traefik_service_requests_total{code=~"5.."}[5m]))
+            / sum by (service) (rate(traefik_service_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} : plus de 5 % d'erreurs HTTP 5xx"
+          description: "Taux d'erreur {{ $value | humanizePercentage }} sur 5 minutes derrière Traefik."

@@ -43,6 +43,9 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard (SSO) |
 | PostgreSQL | `127.0.0.1:5432` | Base analytique et métadonnées |
 | API S3 | http://s3.terradata.localhost (ou `127.0.0.1:9000`) | Zone brute, pour `aws s3`, DuckDB, Polars |
+| Grafana | http://grafana.terradata.localhost | Métriques et logs (profil `observabilite`, OIDC) |
+| Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
+| Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
 
 Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
 affiche les comptes et ce que chacun peut voir.
@@ -231,6 +234,58 @@ chaque changement sur `cdc.operationnel.interventions` ; un second flow les hist
 Pourquoi un bus, et pourquoi Redpanda : [ADR 0002](docs/adr/0002-redpanda-et-usage-du-bus.md).
 Pourquoi pas NiFi pour l'instant : [ADR 0016](docs/adr/0016-nifi-reporte.md).
 
+## Observabilité : Prometheus, Grafana, Loki, alertes (profil `observabilite`)
+
+```bash
+make demo-observabilite   # + ≈ 1 Go de RAM : Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters
+```
+
+- **Prometheus** collecte 11 cibles (Traefik, PostgreSQL via `postgres-exporter`, Prefect,
+  Keycloak, Grafana, Loki, Alloy, cAdvisor pour les conteneurs…) et évalue des règles
+  d'alerte : service indisponible, connexions PostgreSQL saturées, transactions longues,
+  deadlocks, conteneur proche de sa limite mémoire ou redémarrant en boucle, erreurs HTTP 5xx.
+- **Alertmanager** route les alertes vers **ntfy**, un serveur de notifications push
+  auto-hébergé (sujet `terradata`, consultable dans le navigateur ou l'application mobile).
+- **Alloy** lit les logs de tous les conteneurs du projet via le démon Docker, les étiquette
+  par service, **masque les secrets** et les envoie à **Loki** (rétention 7 jours).
+- **Grafana** s'ouvre avec le compte Keycloak (groupe `administrateurs` → rôle Admin, les
+  autres → Viewer) et provisionne quatre tableaux de bord : plateforme, PostgreSQL,
+  Prefect & dbt (lus directement dans la base Prefect et les `marts`), logs.
+
+```
+Cibles Prometheus : 11/11 disponibles
+Alertes actives : 0
+Logs collectés par Alloy -> Loki (15 dernières minutes) :
+  prefect-worker   266 lignes
+  postgresql       829 lignes
+```
+
+Pourquoi Loki et pas Elastic : [ADR 0010](docs/adr/0010-loki-plutot-qu-elastic.md).
+
+## IA locale : assistant documentaire et diagnostic d'incident (profil `ia`)
+
+```bash
+make demo-ia              # + ≈ 5 Go de RAM : Ollama télécharge bge-m3 et qwen3:4b-instruct au 1er lancement
+make demo-ia QUESTION="Comment les secrets sont-ils partagés ?"
+```
+
+Le flow `indexer-documentation` découpe `docs/` et ce README en chunks, les vectorise avec
+`bge-m3` et les range dans `rag.documents` (pgvector, index HNSW). Le flow
+`question-documentation` retrouve les cinq extraits les plus proches et fait répondre
+`qwen3:4b-instruct` **en citant ses sources** — entièrement sur CPU, sans clé d'API, sans
+donnée qui sorte du poste.
+
+```bash
+make demo-incident        # provoque une donnée invalide -> dbt échoue -> diagnostic IA -> alerte -> réparation
+```
+
+Quand un flow Prefect échoue, un hook `on_failure` lance `diagnostic-incident` : il lit les
+logs du run, interroge la documentation et publie un **artefact** avec la cause probable et
+les actions à mener, puis pousse une alerte `FlowPrefectEnEchec` (critique) vers
+Alertmanager → ntfy. Sans le profil `ia`, le hook se contente de l'alerte.
+
+Pourquoi des modèles locaux CPU : [ADR 0009](docs/adr/0009-ia-locale-cpu.md).
+
 ## Architecture
 
 ```
@@ -251,14 +306,23 @@ Pourquoi pas NiFi pour l'instant : [ADR 0016](docs/adr/0016-nifi-reporte.md).
                  ┌─────▼─────────────────────────▼────────────────────────────────▼────────────┐  │ anomalies│
                  │  PostgreSQL 16 · TimescaleDB · PostGIS · pgvector                            │◄─┤          │
                  │  analytic : brut → staging → marts · rls · rag · operationnel                │  └──────────┘
-                 │  + bases prefect · superset · keycloak · marquez                             │
+                 │  + bases prefect · superset · keycloak · marquez · grafana                   │
                  └──────────────────────────────────────────────────────────────────────────────┘
+
+  Observabilité (profil observabilite)              IA locale (profil ia)
+  ┌──────────────────────────────────────────┐     ┌──────────────────────────────────────┐
+  │ Alloy → Loki (logs)   exporters → Prometheus │ │ Ollama (bge-m3 + qwen3:4b-instruct) │
+  │ Prometheus → Alertmanager → ntfy (+ Prefect) │ │ flows/ia : RAG sur docs/ (pgvector), │
+  │ Grafana (SSO) : métriques + logs + alertes   │ │ diagnostic d'incident Prefect         │
+  └──────────────────────────────────────────┘     └──────────────────────────────────────┘
 ```
 
 Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
-(Redpanda, Console, Debezium, Bytewax, simulateur) et `gouvernance` (Marquez). Les profils
-suivants (IA locale Ollama, observabilité) sont décrits dans la
-[feuille de route](docs/feuille-de-route.md).
+(Redpanda, Console, Debezium, Bytewax, simulateur), `gouvernance` (Marquez),
+`observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters) et `ia`
+(Ollama). Chaque profil est optionnel : les flows détectent l'absence de Marquez, d'Ollama
+ou d'Alertmanager et continuent sans eux. Les étapes suivantes (agent conversationnel MCP)
+sont décrites dans la [feuille de route](docs/feuille-de-route.md).
 
 ### Principes
 
@@ -292,12 +356,18 @@ terradata/
 │   ├── rustfs/compose.yml                                     # zone brute S3
 │   ├── redpanda/{compose.yml, config/, initialiser.sh}        # bus, topics, comptes, ACL
 │   ├── debezium/{compose.yml, connecteur-interventions.json}  # CDC PostgreSQL → Redpanda
-│   └── streaming/{compose.yml, Dockerfile, requirements.txt}  # image Bytewax + simulateur
+│   ├── streaming/{compose.yml, Dockerfile, requirements.txt}  # image Bytewax + simulateur
+│   ├── prometheus/{compose.yml, prometheus.yml, regles/}      # métriques + exporters + règles d'alerte
+│   ├── alertmanager/{compose.yml, alertmanager.yml}           # routage des alertes → ntfy + Prefect
+│   ├── loki/ · alloy/                                         # logs centralisés, collecte Docker + masquage
+│   ├── grafana/{compose.yml, provisioning/}                   # dashboards + datasources, SSO Keycloak
+│   └── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
 ├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros, packages.yml
 ├── flows/                    # flows Prefect + prefect.yaml (déploiements)
-│   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka, lineage
+│   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka, lineage, incident
 │   ├── ingestion/            # communes, adresses, hydrométrie, complète
 │   ├── cdc/                  # simulation d'interventions, consommation des événements Debezium
+│   ├── ia/                   # client Ollama, indexation RAG, assistant documentaire, diagnostic d'incident
 │   └── transformation/       # dbt build (via dbt-ol) + docs, rapport en artefact Prefect
 ├── streaming/                # simulateur IoT et dataflow Bytewax (detection.py testé sans Bytewax)
 ├── secrets/                  # README + .env chiffré par sops (clé age jamais versionnée)
@@ -319,7 +389,10 @@ make demo-lac      # zone brute S3 : listing + requête DuckDB sur les Parquet
 make demo-lineage  # profil gouvernance : Marquez, rejeu ingestion + dbt-ol, affichage du lineage
 make demo-stream   # profil streaming : Redpanda, Debezium, Bytewax, simulateur
 make demo-cdc      # scénario CDC : modifications → Debezium → Prefect → brut
-make sante PROFILS="core streaming gouvernance"
+make demo-observabilite  # profil observabilite : cibles Prometheus, alertes, logs Loki, Grafana
+make demo-ia       # profil ia : indexation de docs/ puis question à l'assistant documentaire
+make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation
+make sante PROFILS="core streaming gouvernance observabilite ia"
 make dbt ARGS=...  # commande dbt dans le worker
 make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)
 make ps            # état et santé des conteneurs
@@ -343,7 +416,12 @@ make test          # pytest
   création automatique de topics.
 - Debezium se connecte avec un rôle PostgreSQL dédié (`REPLICATION` + `SELECT` sur la
   seule table publiée).
-- Socket Docker monté en lecture seule dans Traefik.
+- Socket Docker monté en lecture seule dans Traefik, Alloy et cAdvisor.
+- Grafana en OIDC Keycloak (rôles depuis les groupes), compte local de secours uniquement.
+- Logs centralisés avec masquage des secrets (`password=`, `token=`, `api_key=`, mots de
+  passe dans les URL de connexion) avant stockage dans Loki ; `postgres-exporter` lit avec
+  un rôle `pg_monitor` dédié.
+- Ollama n'est jamais exposé hors du réseau Docker ; aucune donnée ne quitte le poste.
 - Limites mémoire et CPU sur chaque conteneur.
 
 ## Licence

@@ -35,6 +35,8 @@ services:
       PREFECT_UI_URL: http://prefect.${DOMAINE}
       PREFECT_UI_API_URL: http://prefect.${DOMAINE}/api
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      # Expose /api/metrics pour Prometheus (profil observabilite).
+      PREFECT_API_ENABLE_METRICS: "true"
     command: prefect server start --host 0.0.0.0
     volumes:
       - prefect-home:/root/.prefect
@@ -92,6 +94,13 @@ services:
       # émettent vers Marquez. Sans ce profil, l'envoi est ignoré avec un avertissement.
       OPENLINEAGE_URL: http://marquez:5000
       OPENLINEAGE_NAMESPACE: ${OPENLINEAGE_NAMESPACE:-terradata}
+      # IA locale (profil ia) et alertes (profil observabilite) : les flows
+      # détectent l'absence du service et se replient sans erreur.
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODELE_EMBEDDING: ${OLLAMA_MODELE_EMBEDDING:-bge-m3}
+      OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
+      OLLAMA_THREADS: ${OLLAMA_CPUS:-4}
+      ALERTMANAGER_URL: http://alertmanager:9093
     # Crée le work pool s'il manque (le deploy non interactif l'exige), enregistre
     # les déploiements de flows/prefect.yaml (idempotent), puis démarre le worker.
     # Un conteneur one-shot séparé ferait échouer `up --wait` (Compose considère
@@ -104,6 +113,9 @@ services:
       - ./flows:/opt/prefect/flows:ro
       - ./donnees:/opt/prefect/donnees
       - ./dbt:/opt/prefect/dbt
+      # Documentation indexée par le RAG (flow indexer-documentation).
+      - ./docs:/opt/prefect/docs:ro
+      - ./README.md:/opt/prefect/README.md:ro
     working_dir: /opt/prefect/flows
     healthcheck:
       test: ["CMD-SHELL", "prefect work-pool inspect demo > /dev/null 2>&1 || exit 1"]

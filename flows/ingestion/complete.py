@@ -5,9 +5,10 @@ from prefect import flow, get_run_logger
 from ingestion.adresses import ingestion_adresses
 from ingestion.communes import ingestion_communes
 from ingestion.hydrometrie import ingestion_hydrometrie
+from outils.incident import signaler_incident
 
 
-@flow(name="ingestion-complete")
+@flow(name="ingestion-complete", on_failure=[signaler_incident])
 def ingestion_complete(
     departements: list[str] | None = None, nb_jours_hydrometrie: int = 365
 ) -> dict[str, int]:

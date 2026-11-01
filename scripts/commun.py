@@ -78,6 +78,11 @@ def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> l
         ServiceWeb("Redpanda Console (topics)", "redpanda", "/admin/health", sso, profil="streaming"),
         ServiceWeb("Debezium (API Connect)", "debezium", "/connectors", sso, profil="streaming"),
         ServiceWeb("Marquez (lineage)", "lineage", "/", profil="gouvernance"),
+        ServiceWeb("Grafana (tableaux de bord)", "grafana", "/api/health", sso, profil="observabilite"),
+        ServiceWeb("Prometheus (métriques)", "prometheus", "/-/healthy", sso, profil="observabilite"),
+        ServiceWeb("Alertmanager (alertes)", "alertes", "/-/healthy", sso, profil="observabilite"),
+        ServiceWeb("ntfy (notifications)", "ntfy", "/v1/health", sso, profil="observabilite"),
+        ServiceWeb("Ollama (API modèles)", "ollama", "/api/tags", sso, profil="ia"),
     ]
     return [service for service in tous if service.profil in profils]
 

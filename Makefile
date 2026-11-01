@@ -8,7 +8,9 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-incident dbt up down ps logs sante clean lint test
+
+PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia
 
 aide: ## Affiche cette aide
 	@$(PYTHON) scripts/afficher_aide.py Makefile
@@ -26,7 +28,7 @@ secrets-dechiffrer: ## Déchiffre secrets/env.enc.env -> .env (FORCER=1 pour éc
 	@$(PYTHON) scripts/secrets_sops.py dechiffrer $(if $(FORCER),--forcer)
 
 config: ## Vérifie et affiche la configuration Compose assemblée
-	@$(COMPOSE) --profile core --profile streaming --profile gouvernance config --quiet && echo "Configuration Compose valide."
+	@$(COMPOSE) $(PROFILS_TOUS) config --quiet && echo "Configuration Compose valide."
 
 demo-light: secrets ## Démarre le socle (Traefik, Keycloak SSO, PostgreSQL, RustFS, Prefect, Superset) et attend qu'il soit sain
 	$(COMPOSE) --profile core up -d --build --wait
@@ -61,6 +63,23 @@ demo-lineage: ## Démarre Marquez (profil gouvernance), rejoue dbt avec OpenLine
 	docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
 	@$(PYTHON) scripts/afficher_lineage.py
 
+demo-observabilite: ## Démarre Prometheus, Grafana, Loki, Alloy, Alertmanager, ntfy ; affiche cibles, alertes et accès
+	$(COMPOSE) --profile core --profile observabilite up -d --build --wait
+	@$(PYTHON) scripts/afficher_acces.py --profils core observabilite
+	@$(PYTHON) scripts/afficher_observabilite.py
+
+demo-ia: ## Démarre Ollama (téléchargement des modèles au 1er lancement), indexe la documentation et pose une question
+	$(COMPOSE) --profile core --profile ia up -d --build --wait
+	docker exec terradata-prefect-worker prefect deployment run indexer-documentation/demo --watch
+	docker exec terradata-prefect-worker python -X utf8 -m ia.repondre "$(or $(QUESTION),Comment la RLS Superset est-elle configurée ?)"
+
+demo-incident: ## Provoque un échec dbt (donnée invalide) -> diagnostic IA -> alerte ntfy ; puis répare
+	@$(PYTHON) scripts/afficher_incident.py --provoquer
+	-docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
+	@$(PYTHON) scripts/afficher_incident.py
+	docker exec terradata-prefect-worker prefect deployment run ingestion-communes/demo --watch
+	docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
+
 dbt: ## Lance dbt dans le worker, ex. make dbt ARGS="test --select marts" (défaut : build)
 	docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt deps --quiet
 	docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt $(or $(ARGS),build)
@@ -87,7 +106,7 @@ clean: ## Arrête tout ET supprime les volumes (destructif, demande confirmation
 lint: ## Vérifie le code Python (ruff) et la configuration Compose
 	ruff check scripts flows streaming services/debezium services/keycloak/realm tests
 	ruff format --check scripts flows streaming services/debezium services/keycloak/realm tests
-	@$(COMPOSE) --profile core --profile streaming --profile gouvernance config --quiet
+	@$(COMPOSE) $(PROFILS_TOUS) config --quiet
 
 test: ## Lance les tests Python
 	pytest -q
