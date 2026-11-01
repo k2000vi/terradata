@@ -323,7 +323,7 @@ Puis ouvrez http://assistant.terradata.localhost (connexion Keycloak : `admin` o
 - « Quelles sont les dernières exécutions Prefect ? » → états, durées, liens vers l'UI ;
 - « Relance la transformation dbt » → **demande de confirmation** avant de lancer.
 
-Quatre **serveurs MCP** maison (Model Context Protocol) exposent 14 outils dans un seul
+Quatre **serveurs MCP** maison (Model Context Protocol) exposent 15 outils dans un seul
 service interne `mcp` : PostgreSQL (lecture seule sur `marts`, `SELECT` unique, 100 lignes
 max), dbt (artefacts `manifest`/`run_results`/`catalog`), Prefect (déploiements,
 exécutions, logs, lancement sur liste blanche) et Superset (tableaux de bord, jeux de
@@ -332,6 +332,24 @@ le modèle `qwen3:4b-instruct` tourne sur CPU via Ollama. La boucle d'agent (150
 sans framework) est testée avec un faux modèle.
 
 Pourquoi MCP + Chainlit, et quelles limites : [ADR 0017](docs/adr/0017-agent-mcp-chainlit.md).
+
+### Impact et incident : l'assistant lit aussi le catalogue, la supervision et les droits
+
+```bash
+make demo-impact                                      # « si je change marts.dim_commune, quels dashboards, qui prévenir ? »
+make demo-impact TABLE=marts.fait_intervention
+make demo-incident DIAGNOSTIC=1                       # + alertes, cibles Prometheus, dernier échec Prefect, logs Loki
+```
+
+Trois serveurs MCP de **lecture** s'ajoutent quand les profils correspondants tournent :
+`catalogue` (OpenMetadata, repli Marquez : recherche, fiche, lignage amont/aval, glossaire),
+`observabilite` (Alertmanager, Prometheus, Loki : alertes, cibles, métrique PromQL, logs d'un
+service) et `acces` (Keycloak via un compte de service `view-users` : groupes d'un login,
+membres d'un groupe, **qui voit** un tableau de bord et avec quelle règle RLS). Les deux
+parcours ci-dessus sont **déterministes** (`assistant/impact.py`, `assistant/incident.py`) :
+ils servent de référence pour juger la réponse du modèle à la même question posée dans Chainlit.
+Les agents de construction en profitent : `inspecter_source` signale une table ou un dataset
+déjà existant. [ADR 0020](docs/adr/0020-assistant-augmente.md).
 
 ## Construire un pipeline en une phrase : agents de construction (profil `ia`)
 
@@ -388,9 +406,10 @@ Décisions et limites (ce que les gabarits couvrent, ce qu'ils ne couvrent pas) 
   │ Prometheus → Alertmanager → ntfy (+ Prefect) │ │ flows/ia : RAG sur docs/ (pgvector), │
   │ Grafana (SSO) : métriques + logs + alertes   │ │ diagnostic d'incident Prefect         │
   └──────────────────────────────────────────┘     │ assistant.* : Chainlit (OIDC) ──► mcp │
-  │   5 serveurs MCP : postgresql · dbt · │
-  │   prefect · superset · construction   │
-  │   (25 outils) → propositions/<sujet>/ │
+  │   8 serveurs MCP : postgresql · dbt · │
+  │   prefect · superset · catalogue ·    │
+  │   observabilite · acces · construction│
+  │   (38 outils) → propositions/<sujet>/ │
   └──────────────────────────────────────┘
 ```
 
@@ -442,8 +461,8 @@ terradata/
 │   ├── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
 │   ├── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
 │   └── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
-├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli
-│   ├── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset, construction (FastMCP)
+├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli, impact, incident
+│   ├── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset, catalogue, observabilite, acces, construction
 │   └── construction/         # agents de construction : contrat, inspection, gabarits, validations, chef de projet
 ├── propositions/             # sorties des agents (ignoré par git), appliquées par scripts/construire_appliquer.py
 ├── evaluation/sources.yml    # sources rejouées par make construire-evaluer
@@ -477,7 +496,8 @@ make demo-cdc      # scénario CDC : modifications → Debezium → Prefect → 
 make demo-observabilite  # profil observabilite : cibles Prometheus, alertes, logs Loki, Grafana
 make demo-ia       # profil ia : indexation de docs/ puis question à l'assistant documentaire
 make demo-assistant # profil ia : serveurs MCP + Chainlit, question à l'agent en CLI (QUESTION="…")
-make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation
+make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation (DIAGNOSTIC=1 : + outils MCP)
+make demo-impact   # profils gouvernance + ia : lignage aval → dashboards → personnes à prévenir (TABLE=marts.…)
 make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt, résumé du catalogue
 make demo-construire # profil ia : les agents proposent un pipeline complet (SUJET= URL= PARAMS= avec make construire)
 make construire-revoir / construire-appliquer / construire-rejeter SUJET=…   # relecture humaine puis application

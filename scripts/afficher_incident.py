@@ -6,6 +6,7 @@ réseau interne sans rien exposer sur le poste.
 Exemple :
     python scripts/afficher_incident.py --provoquer   # population négative sur une commune
     python scripts/afficher_incident.py               # attend et affiche le diagnostic
+    python scripts/afficher_incident.py --diagnostic  # + alertes, cibles et logs via les serveurs MCP
 """
 
 import argparse
@@ -41,6 +42,9 @@ def main() -> int:
     """Point d'entrée : `--provoquer` casse une donnée, sinon affiche l'état de l'incident."""
     analyseur = argparse.ArgumentParser(description=__doc__)
     analyseur.add_argument("--provoquer", action="store_true", help="rend une commune invalide")
+    analyseur.add_argument(
+        "--diagnostic", action="store_true", help="ajoute le diagnostic MCP (profils observabilite et ia)"
+    )
     arguments = analyseur.parse_args()
     env = lire_env()
 
@@ -56,6 +60,10 @@ def main() -> int:
         print(f"\nArtefacts : {url_service_simple('prefect', env)}/artifacts  (SSO admin)")
         print(f"Notifications : {url_service_simple('ntfy', env)}/terradata\n")
         print("Réparation : la cible relance l'ingestion des communes puis dbt.\n")
+    if arguments.diagnostic:
+        print("Diagnostic par les outils MCP (alertes, cibles, échec Prefect, logs Loki)…")
+        commande = ["docker", "exec", "terradata-mcp", "python", "-X", "utf8", "-m", "assistant.incident"]
+        code = subprocess.run(commande, check=False).returncode or code
     return code
 
 

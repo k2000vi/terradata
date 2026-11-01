@@ -57,6 +57,17 @@ services:
       SUPERSET_URL: http://superset:8088
       SUPERSET_ADMIN_UTILISATEUR: ${SUPERSET_ADMIN_UTILISATEUR}
       SUPERSET_ADMIN_MDP: ${SUPERSET_ADMIN_MDP}
+      # Assistant augmenté (ADR 0020) : catalogue, observabilité et accès en lecture seule.
+      # Les services des profils gouvernance/catalogue/observabilite peuvent être arrêtés :
+      # l'outil répond alors « injoignable » au lieu de planter.
+      MARQUEZ_URL: http://marquez:5000/api/v1
+      OPENMETADATA_URL: http://openmetadata:8585/api
+      PROMETHEUS_URL: http://prometheus:9090
+      ALERTMANAGER_URL: http://alertmanager:9093
+      LOKI_URL: http://loki:3100
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ASSISTANT_LECTURE_SECRET: ${KEYCLOAK_ASSISTANT_LECTURE_SECRET}
+      ASSISTANT_ROLES_GROUPES: ${ASSISTANT_ROLES_GROUPES:-administrateurs=Admin,territoires=Territoire}
     command: ["uvicorn", "assistant.serveurs_mcp.serveur:application", "--host", "0.0.0.0", "--port", "8000"]
     volumes:
       - ./dbt:/opt/dbt:ro

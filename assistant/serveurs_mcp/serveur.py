@@ -1,11 +1,14 @@
-"""Point d'entrée ASGI : les cinq serveurs MCP montés sous un même port.
+"""Point d'entrée ASGI : les huit serveurs MCP montés sous un même port.
 
-    http://mcp:8000/sante         -> état et liste des serveurs
-    http://mcp:8000/postgresql/   -> outils SQL en lecture seule
-    http://mcp:8000/prefect/      -> exécutions et déploiements Prefect
-    http://mcp:8000/dbt/          -> modèles, tests et dernier build dbt
-    http://mcp:8000/superset/     -> tableaux de bord et jeux de données
-    http://mcp:8000/construction/ -> agents de construction (écriture confinée à propositions/)
+    http://mcp:8000/sante          -> état et liste des serveurs
+    http://mcp:8000/postgresql/    -> outils SQL en lecture seule
+    http://mcp:8000/prefect/       -> exécutions et déploiements Prefect
+    http://mcp:8000/dbt/           -> modèles, tests et dernier build dbt
+    http://mcp:8000/superset/      -> tableaux de bord et jeux de données
+    http://mcp:8000/catalogue/     -> recherche, fiches et lignage (OpenMetadata, Marquez)
+    http://mcp:8000/observabilite/ -> alertes, cibles, métriques et logs
+    http://mcp:8000/acces/         -> groupes Keycloak et visibilité des tableaux de bord
+    http://mcp:8000/construction/  -> agents de construction (écriture confinée à propositions/)
 
 Chaque serveur FastMCP possède son gestionnaire de sessions, qui doit tourner
 pendant toute la vie de l'application : le `lifespan` les démarre ensemble.
@@ -20,13 +23,25 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from assistant.serveurs_mcp import construction, dbt, postgresql, prefect, superset
+from assistant.serveurs_mcp import (
+    acces,
+    catalogue,
+    construction,
+    dbt,
+    observabilite,
+    postgresql,
+    prefect,
+    superset,
+)
 
 SERVEURS: dict[str, FastMCP] = {
     "postgresql": postgresql.serveur,
     "prefect": prefect.serveur,
     "dbt": dbt.serveur,
     "superset": superset.serveur,
+    "catalogue": catalogue.serveur,
+    "observabilite": observabilite.serveur,
+    "acces": acces.serveur,
     "construction": construction.serveur,
 }
 

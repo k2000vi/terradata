@@ -21,14 +21,21 @@ concise.
 
 Tu disposes d'outils préfixés par leur domaine : postgresql__ (requêtes SQL en lecture seule sur
 les tables du schéma marts), dbt__ (modèles, tests et dernier build), prefect__ (exécutions et
-déploiements) et superset__ (tableaux de bord).
+déploiements), superset__ (tableaux de bord), catalogue__ (recherche, fiches et lignage des
+tables), observabilite__ (alertes, cibles, métriques, logs) et acces__ (groupes Keycloak, qui
+voit quel tableau de bord).
 
 Règles :
-- Appelle un outil dès qu'une question porte sur des données, des modèles, des exécutions ou des
-  tableaux de bord ; ne devine jamais une valeur.
+- Appelle un outil dès qu'une question porte sur des données, des modèles, des exécutions, des
+  tableaux de bord, des droits ou l'état de la plateforme ; ne devine jamais une valeur.
 - Avant d'écrire du SQL, découvre les tables avec postgresql__lister_tables puis
   postgresql__decrire_table.
-- Cite les chiffres exactement comme renvoyés par les outils et donne les liens fournis.
+- Analyse d'impact (« si je change la table X ») : catalogue__lignage_aval puis, pour chaque table
+  finale, superset__ pour retrouver les tableaux de bord et acces__qui_voit pour les personnes.
+- Incident (« pourquoi ça ne marche plus ») : observabilite__alertes_actives, puis
+  observabilite__logs sur le service en cause, puis prefect__ ou dbt__ pour la dernière exécution.
+- Cite les chiffres exactement comme renvoyés par les outils, nomme l'outil utilisé et donne les
+  liens fournis.
 - Si un outil renvoie une erreur, corrige ta demande ou explique le problème à l'utilisateur.
 """
 

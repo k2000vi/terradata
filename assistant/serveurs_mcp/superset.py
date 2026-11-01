@@ -100,6 +100,30 @@ async def lister_jeux_de_donnees() -> list[dict]:
 
 
 @serveur.tool(annotations=LECTURE_SEULE)
+async def dashboards_utilisant(table: str) -> list[dict]:
+    """Tableaux de bord qui lisent une table (analyse d'impact).
+
+    Args:
+        table: Nom de table, avec ou sans schéma (ex. marts.dim_commune ou dim_commune).
+    """
+    nom_table = table.strip().split(".")[-1].lower()
+    if not nom_table:
+        raise ToolError("Donnez un nom de table")
+    dashboards = (await lire("dashboard/", "(page_size:100,columns:!(id,slug,dashboard_title,url))")).get(
+        "result", []
+    )
+    concernes = []
+    for dashboard in dashboards:
+        jeux = (await lire(f"dashboard/{dashboard['id']}/datasets")).get("result", [])
+        tables = {(j.get("table_name") or "").lower() for j in jeux}
+        if nom_table in tables:
+            resume = resumer_dashboard(dashboard)
+            resume["slug"] = dashboard.get("slug")
+            concernes.append(resume)
+    return concernes
+
+
+@serveur.tool(annotations=LECTURE_SEULE)
 async def detail_dashboard(id_dashboard: int) -> dict:
     """Décrit un tableau de bord : graphiques qu'il contient, jeux de données, lien."""
     dashboard = (await lire(f"dashboard/{id_dashboard}")).get("result")

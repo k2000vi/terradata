@@ -8,7 +8,7 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident demo-construire construire construire-revoir construire-appliquer construire-rejeter construire-evaluer dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident demo-impact demo-construire construire construire-revoir construire-appliquer construire-rejeter construire-evaluer dbt up down ps logs sante clean lint test
 
 PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue
 
@@ -86,9 +86,13 @@ demo-catalogue: ## Démarre OpenMetadata (profil catalogue, ≈ 3,5 Go) et catal
 demo-incident: ## Provoque un échec dbt (donnée invalide) -> diagnostic IA -> alerte ntfy ; puis répare
 	@$(PYTHON) scripts/afficher_incident.py --provoquer
 	-docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
-	@$(PYTHON) scripts/afficher_incident.py
+	@$(PYTHON) scripts/afficher_incident.py $(if $(DIAGNOSTIC),--diagnostic)
 	docker exec terradata-prefect-worker prefect deployment run ingestion-communes/demo --watch
 	docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
+
+demo-impact: ## Démarre gouvernance + ia puis répond sans modèle : « si je change TABLE, quels dashboards et qui ? » (ADR 0020)
+	$(COMPOSE) --profile core --profile gouvernance --profile ia up -d --build --wait
+	@$(PYTHON) scripts/afficher_impact.py $(or $(TABLE),marts.dim_commune)
 
 # --- Agents de construction (ADR 0019) : une phrase -> flow + modèles dbt + dashboard, relus par un humain
 CONSTRUIRE_PARAMS := $(foreach p,$(PARAMS),--param $(p))

@@ -24,3 +24,4 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | [0017](0017-agent-mcp-chainlit.md) | Assistant conversationnel : serveurs MCP + Chainlit | accepté |
 | [0018](0018-openmetadata-profil-catalogue.md) | OpenMetadata en profil optionnel `catalogue`, complémentaire de Marquez | accepté |
 | [0019](0019-agents-de-construction.md) | Agents de construction : contrat de données + gabarits, proposition relue par un humain | accepté |
+| [0020](0020-assistant-augmente.md) | Assistant augmenté : serveurs MCP catalogue, observabilité et accès en lecture seule | accepté |

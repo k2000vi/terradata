@@ -66,6 +66,12 @@
       "email": "demo_sarlat@${DOMAINE}",
       "credentials": [{ "type": "password", "value": "${KEYCLOAK_DEMO_MDP}", "temporary": false }],
       "groups": ["/territoires"]
+    },
+    {
+      "username": "service-account-assistant-lecture",
+      "enabled": true,
+      "serviceAccountClientId": "assistant-lecture",
+      "clientRoles": { "realm-management": ["view-users"] }
     }
   ],
   "clients": [
@@ -250,6 +256,23 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "assistant-lecture",
+      "name": "Assistant (compte de service, lecture)",
+      "description": "Compte de service de l'assistant : lit les utilisateurs et groupes du realm (rôle view-users), rien d'autre.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_ASSISTANT_LECTURE_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {}
     }
   ]
 }

@@ -7,8 +7,11 @@ Chaque écriture est aussitôt validée à blanc et le verdict renvoyé au modè
 """
 
 import json
+import os
 from dataclasses import asdict
 
+import httpx
+import psycopg
 import yaml
 from pydantic import ValidationError
 
@@ -26,6 +29,57 @@ serveur = creer_serveur(
 FICHIER_DEPLOIEMENT = "deploiement.yml"
 FICHIER_SCHEMA = "schema.yml"
 FICHIER_EBAUCHE = "inspection.yml"
+NAMESPACE_MARQUEZ_POSTGRES = "postgres://postgresql:5432"
+
+
+def tables_existantes_postgres(sujet: str) -> list[str]:
+    """Tables `brut.<sujet>` ou `marts.*<sujet>*` déjà présentes dans la base (vide si injoignable)."""
+    url = os.environ.get("ASSISTANT_PG_URL")
+    if not url:
+        return []
+    sql = """
+        select schemaname || '.' || tablename
+        from pg_catalog.pg_tables
+        where (schemaname = 'brut' and tablename = %s)
+           or (schemaname = 'marts' and tablename like %s)
+        order by 1
+    """
+    try:
+        with psycopg.connect(url, connect_timeout=5) as connexion:
+            lignes = connexion.execute(sql, (sujet, f"%{sujet}%")).fetchall()
+    except psycopg.Error:
+        return []
+    return [ligne[0] for ligne in lignes]
+
+
+def datasets_existants_marquez(sujet: str) -> list[str]:
+    """Datasets Marquez dont le nom contient le sujet (vide si le profil gouvernance est arrêté)."""
+    url = os.environ.get("MARQUEZ_URL")
+    if not url:
+        return []
+    espace = NAMESPACE_MARQUEZ_POSTGRES.replace("/", "%2F").replace(":", "%3A")
+    try:
+        reponse = httpx.get(
+            f"{url.rstrip('/')}/namespaces/{espace}/datasets", params={"limit": 500}, timeout=10
+        )
+        reponse.raise_for_status()
+    except httpx.HTTPError:
+        return []
+    return sorted(d["name"] for d in reponse.json().get("datasets", []) if sujet in d["name"])
+
+
+def avertissements_existant(sujet: str) -> list[str]:
+    """Signale ce qui existe déjà pour ce sujet, afin que l'agent ne recrée pas une table connue."""
+    avertissements = []
+    tables = tables_existantes_postgres(sujet)
+    if tables:
+        avertissements.append(
+            f"existe déjà dans PostgreSQL : {', '.join(tables)} — choisir un autre sujet ou enrichir"
+        )
+    datasets = datasets_existants_marquez(sujet)
+    if datasets:
+        avertissements.append(f"déjà catalogué dans Marquez : {', '.join(datasets)}")
+    return avertissements
 
 
 def completer_contrat(ebauche: dict, corrections: dict) -> dict:
@@ -114,6 +168,8 @@ def inspecter_source(
         chemin_donnees: Clé JSON contenant la liste d'enregistrements (vide = détection automatique).
     """
     resultat = inspection.inspecter(url, sujet, parametres, chemin_donnees)
+    # Vérification déterministe du catalogue : plus fiable que de la confier au modèle.
+    resultat.avertissements.extend(avertissements_existant(sujet))
     # L'ébauche est conservée : proposer_contrat la complète si le modèle oublie des champs.
     Proposition(sujet).ecrire(
         FICHIER_EBAUCHE, yaml.safe_dump(resultat.contrat_propose, allow_unicode=True, sort_keys=False)

@@ -7,10 +7,11 @@ Aucun Airflow : les deux workflows sont lancés directement en Python.
 Étapes :
 1. attendre que le serveur réponde ;
 2. obtenir un jeton administrateur auprès de Keycloak (compte `admin` du realm) ;
-3. récupérer le jeton du compte technique `ingestion-bot` ;
-4. cataloguer la base `analytic` (schémas brut, staging, marts, rls) ;
-5. importer manifest/catalog/run_results dbt : descriptions, tests, lineage modèle → modèle ;
-6. afficher un résumé (tables, descriptions, lineage).
+3. déclarer le compte de service de l'assistant (lecture du catalogue, ADR 0020) ;
+4. récupérer le jeton du compte technique `ingestion-bot` ;
+5. cataloguer la base `analytic` (schémas brut, staging, marts, rls) ;
+6. importer manifest/catalog/run_results dbt : descriptions, tests, lineage modèle → modèle ;
+7. afficher un résumé (tables, descriptions, lineage).
 
 Exemple (depuis la racine du dépôt) :
     docker compose --profile core --profile catalogue run --rm openmetadata-ingestion
@@ -34,6 +35,8 @@ SECRET_CLIENT_KEYCLOAK = os.environ["KEYCLOAK_OPENMETADATA_SECRET"]
 MDP_ADMIN_KEYCLOAK = os.environ["KEYCLOAK_DEMO_MDP"]
 NOM_SERVICE = "postgresql-terradata"
 BASE_CATALOGUEE = "analytic"
+COMPTE_ASSISTANT = "service-account-assistant-lecture"
+DOMAINE = os.environ.get("DOMAINE", "terradata.localhost")
 SCHEMAS = [
     s.strip() for s in os.environ.get("CATALOGUE_SCHEMAS", "brut,staging,marts,rls").split(",") if s.strip()
 ]
@@ -244,12 +247,41 @@ def afficher_resume(jeton_admin: str) -> None:
     print(f"\n{nb_liens} liens de lineage (modèle dbt -> table amont).")
 
 
+def declarer_compte_assistant(jeton_admin: str) -> None:
+    """Crée, s'il manque, l'utilisateur OpenMetadata du compte de service de l'assistant (ADR 0020).
+
+    OpenMetadata n'accepte un jeton Keycloak que si le `preferred_username` correspond à un
+    utilisateur connu ; le compte de service ne se connecte jamais par l'interface, le self-signup
+    ne joue donc pas. Utilisateur ordinaire (rôle DataConsumer par défaut) : lecture du catalogue.
+    """
+    entetes = {"Authorization": f"Bearer {jeton_admin}"}
+    existant = requests.get(
+        f"{URL_API}/v1/users/name/{COMPTE_ASSISTANT}", headers=entetes, timeout=DELAI_HTTP
+    )
+    if existant.status_code == 200:
+        print(f">> Compte {COMPTE_ASSISTANT} déjà présent dans OpenMetadata.")
+        return
+    corps = {
+        "name": COMPTE_ASSISTANT,
+        "displayName": "Assistant terradata (lecture)",
+        "email": f"{COMPTE_ASSISTANT}@{DOMAINE}",
+        "description": "Compte de service de l'assistant : lecture du catalogue, sans connexion interactive.",
+    }
+    reponse = requests.post(f"{URL_API}/v1/users", json=corps, headers=entetes, timeout=DELAI_HTTP)
+    if reponse.status_code not in (200, 201):
+        raise RuntimeError(
+            f"Création du compte {COMPTE_ASSISTANT} refusée ({reponse.status_code}) : {reponse.text[:200]}"
+        )
+    print(f">> Compte {COMPTE_ASSISTANT} créé dans OpenMetadata (lecture seule).")
+
+
 def principal() -> int:
     """Point d'entrée : enchaîne les étapes et retourne le code de sortie."""
     try:
         attendre_serveur()
         verifier_artefacts_dbt()
         jeton_admin = jeton_admin_keycloak()
+        declarer_compte_assistant(jeton_admin)
         jeton_bot = jeton_ingestion_bot(jeton_admin)
         executer_workflow("PostgreSQL (métadonnées)", workflow_postgresql(jeton_bot))
         executer_workflow("dbt (descriptions, tests, lineage)", workflow_dbt(jeton_bot))

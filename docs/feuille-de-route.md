@@ -13,7 +13,7 @@ Chaque jalon laisse la plateforme dans un état démarrable et testé.
 | J7 — Agent conversationnel MCP | Quatre serveurs MCP maison (PostgreSQL lecture seule, dbt, Prefect, Superset ; 14 outils) montés dans un seul service `mcp` ; boucle d'agent testable sans modèle (Ollama qwen3:4b-instruct, appel d'outils natif) ; interface Chainlit en OIDC Keycloak (groupes `administrateurs`/`territoires`), étapes d'outils visibles, confirmation obligatoire pour la seule action (`lancer_deploiement`, liste blanche) ; CLI `python -m assistant.cli` ; ADR 0017 ; make demo-assistant | ✅ |
 | J8 — Catalogue (optionnel) | OpenMetadata 2.0 + OpenSearch en profil `catalogue` (≈ 3,5 Go, désactivé par défaut) ; base `openmetadata` sur l'instance PostgreSQL partagée ; ingestion **sans Airflow** (conteneur one-shot : PostgreSQL puis artefacts dbt → descriptions, tests, lineage) ; UI derrière le SSO ; Marquez conservé pour le lineage d'exécution ([ADR 0018](adr/0018-openmetadata-profil-catalogue.md)) ; `make demo-catalogue` | ✅ |
 | J9 — Agents de construction | Trois agents spécialisés (**ingestion**, **modélisation**, **restitution**) enchaînés par un chef de projet en Python ; le modèle inspecte la source et corrige un **contrat de données** (`contrat.yml`), le code (flow Prefect, `stg_`/`fct_` dbt + `schema.yml`, dashboard Superset avec RLS) est instancié depuis des gabarits puis validé à blanc (AST, sqlglot) ; sortie = **proposition** dans `propositions/<sujet>/` + `RAPPORT.md`, appliquée par un humain (`make construire-appliquer` : branche `agent/<sujet>`, prefect deploy, ingestion, dbt build, Superset) ; `/construire` dans Chainlit ; jeu d'évaluation 3 sources (`make construire-evaluer`) ; [ADR 0019](adr/0019-agents-de-construction.md) ; `make demo-construire` | ✅ |
-| J10 — Assistant augmenté : impact et incident | Trois serveurs MCP de lecture supplémentaires : **catalogue** (Marquez + OpenMetadata : recherche, lignage amont/aval, propriétaires, glossaire), **observabilité** (Prometheus, Alertmanager, Loki : alertes actives, métrique PromQL, logs d'un service), **accès** (Keycloak lecture seule : groupes, qui voit quel dashboard) ; deux parcours guidés `demo-impact` (« si je change cette colonne, qui casse ? ») et `demo-incident` enrichi (cause racine métriques + logs) ; l'agent ingestion de J9 consulte le catalogue avant de créer une source ; ADR 0020 (voir détail ci-dessous) | à faire |
+| J10 — Assistant augmenté : impact et incident | Trois serveurs MCP de lecture supplémentaires : **catalogue** (Marquez + OpenMetadata : recherche, lignage amont/aval, propriétaires, glossaire), **observabilité** (Prometheus, Alertmanager, Loki : alertes actives, métrique PromQL, logs d'un service), **accès** (Keycloak lecture seule : groupes, qui voit quel dashboard) ; deux parcours guidés `demo-impact` (« si je change cette colonne, qui casse ? ») et `demo-incident` enrichi (cause racine métriques + logs) ; l'agent ingestion de J9 consulte le catalogue avant de créer une source ; [ADR 0020](adr/0020-assistant-augmente.md) ; `make demo-impact` | ✅ (voir écarts dans le détail) |
 | J11 — Atelier d'exploration | JupyterLab en profil `atelier` derrière oauth2-proxy (groupe `administrateurs`) : DuckDB sur la zone brute S3, Polars, SQLAlchemy vers `analytic`, client Ollama ; dossier `notebooks/` versionné avec sorties nettoyées (`nbstripout`) ; trois notebooks de référence (explorer une source avant le contrat, lire la zone brute, tester un prompt RAG) ; règle « le notebook est un brouillon, jamais un pipeline » ; ADR 0021 (voir détail ci-dessous) | à faire |
 | J12 — Déploiement 3 VM | Même code, deuxième cible : trois VM VirtualBox créées par Vagrant et configurées par Ansible (voir détail ci-dessous) ; Redpanda en cluster 3 nœuds ; exemple Terraform Proxmox non testé ; ADR 0022 ; `make vm-up`, `make vm-detruire` | à faire |
 
@@ -111,6 +111,18 @@ du catalogue, les métriques et les logs de l'observabilité, les droits de Keyc
 
 Profils `core`, `gouvernance`, `observabilite`, `ia` démarrés ; `catalogue` optionnel
 (≈ 3,5 Go). Les tests sans modèle fonctionnent avec `core` + `gouvernance` seulement.
+
+### Écarts constatés à la livraison
+
+- Étape 5 et 6 : les parcours sont dans `assistant/impact.py` et `assistant/incident.py`
+  (exécutés dans le conteneur `mcp`), appelés par `scripts/afficher_impact.py` et
+  `afficher_incident.py --diagnostic` ; `demo-impact` part de `marts.dim_commune` (le
+  scénario `stg_hydrometrie` n'existe pas dans la démo).
+- Étape 7 : la vérification du catalogue est faite par `inspecter_source` (outil déterministe :
+  PostgreSQL + Marquez) et non par le modèle ; même résultat dans le rapport, plus fiable.
+- Le serveur `superset` gagne `dashboards_utilisant(table)`, nécessaire au parcours d'impact.
+- OpenMetadata exige un utilisateur connu pour accepter un jeton Keycloak : le one-shot
+  `openmetadata-ingestion` déclare `service-account-assistant-lecture`.
 
 ## Détail du jalon J11 — Atelier d'exploration
 

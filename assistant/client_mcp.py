@@ -10,7 +10,7 @@ from typing import Any
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
-NOMS_SERVEURS = ("postgresql", "prefect", "dbt", "superset")
+NOMS_SERVEURS = ("postgresql", "prefect", "dbt", "superset", "catalogue", "observabilite", "acces")
 
 
 @dataclass(frozen=True)

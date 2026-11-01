@@ -26,6 +26,7 @@ services:
       KEYCLOAK_GRAFANA_SECRET: ${KEYCLOAK_GRAFANA_SECRET}
       KEYCLOAK_ASSISTANT_SECRET: ${KEYCLOAK_ASSISTANT_SECRET}
       KEYCLOAK_OPENMETADATA_SECRET: ${KEYCLOAK_OPENMETADATA_SECRET}
+      KEYCLOAK_ASSISTANT_LECTURE_SECRET: ${KEYCLOAK_ASSISTANT_LECTURE_SECRET}
     command: python -X utf8 /opt/realm/preparer_realm.py /opt/realm/terradata.template.json /opt/import/terradata.json
     volumes:
       - ./services/keycloak/realm:/opt/realm:ro
