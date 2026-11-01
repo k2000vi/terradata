@@ -46,6 +46,7 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Grafana | http://grafana.terradata.localhost | Métriques et logs (profil `observabilite`, OIDC) |
 | Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
 | Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
+| Assistant IA | http://assistant.terradata.localhost | Chat avec la plateforme via MCP (profil `ia`, OIDC) |
 
 Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
 affiche les comptes et ce que chacun peut voir.
@@ -286,6 +287,33 @@ Alertmanager → ntfy. Sans le profil `ia`, le hook se contente de l'alerte.
 
 Pourquoi des modèles locaux CPU : [ADR 0009](docs/adr/0009-ia-locale-cpu.md).
 
+## Assistant conversationnel : parler à la plateforme via MCP (profil `ia`)
+
+```bash
+make demo-assistant                                   # démarre mcp + assistant, pose une question en CLI
+make demo-assistant QUESTION="Le dernier build dbt est-il passé ?"
+```
+
+Puis ouvrez http://assistant.terradata.localhost (connexion Keycloak : `admin` ou
+`demo_perigueux`) et demandez par exemple :
+
+- « Quelles sont les 5 communes les plus peuplées et dans quelle intercommunalité ? »
+  → l'assistant liste les tables de `marts`, en décrit deux, écrit le `SELECT`, répond
+  avec les chiffres exacts ;
+- « Que fait le modèle `dim_commune` ? » → colonnes, tests, parents/enfants, lien dbt docs ;
+- « Quelles sont les dernières exécutions Prefect ? » → états, durées, liens vers l'UI ;
+- « Relance la transformation dbt » → **demande de confirmation** avant de lancer.
+
+Quatre **serveurs MCP** maison (Model Context Protocol) exposent 14 outils dans un seul
+service interne `mcp` : PostgreSQL (lecture seule sur `marts`, `SELECT` unique, 100 lignes
+max), dbt (artefacts `manifest`/`run_results`/`catalog`), Prefect (déploiements,
+exécutions, logs, lancement sur liste blanche) et Superset (tableaux de bord, jeux de
+données). L'interface **Chainlit** montre chaque appel d'outil comme une étape repliable ;
+le modèle `qwen3:4b-instruct` tourne sur CPU via Ollama. La boucle d'agent (150 lignes,
+sans framework) est testée avec un faux modèle.
+
+Pourquoi MCP + Chainlit, et quelles limites : [ADR 0017](docs/adr/0017-agent-mcp-chainlit.md).
+
 ## Architecture
 
 ```
@@ -314,15 +342,18 @@ Pourquoi des modèles locaux CPU : [ADR 0009](docs/adr/0009-ia-locale-cpu.md).
   │ Alloy → Loki (logs)   exporters → Prometheus │ │ Ollama (bge-m3 + qwen3:4b-instruct) │
   │ Prometheus → Alertmanager → ntfy (+ Prefect) │ │ flows/ia : RAG sur docs/ (pgvector), │
   │ Grafana (SSO) : métriques + logs + alertes   │ │ diagnostic d'incident Prefect         │
-  └──────────────────────────────────────────┘     └──────────────────────────────────────┘
+  └──────────────────────────────────────────┘     │ assistant.* : Chainlit (OIDC) ──► mcp │
+                                                   │   4 serveurs MCP : postgresql · dbt · │
+                                                   │   prefect · superset (14 outils)      │
+                                                   └──────────────────────────────────────┘
 ```
 
 Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
 (Redpanda, Console, Debezium, Bytewax, simulateur), `gouvernance` (Marquez),
 `observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters) et `ia`
-(Ollama). Chaque profil est optionnel : les flows détectent l'absence de Marquez, d'Ollama
-ou d'Alertmanager et continuent sans eux. Les étapes suivantes (agent conversationnel MCP)
-sont décrites dans la [feuille de route](docs/feuille-de-route.md).
+(Ollama, serveurs MCP, assistant Chainlit). Chaque profil est optionnel : les flows
+détectent l'absence de Marquez, d'Ollama ou d'Alertmanager et continuent sans eux. Les
+étapes suivantes sont décrites dans la [feuille de route](docs/feuille-de-route.md).
 
 ### Principes
 
@@ -361,7 +392,10 @@ terradata/
 │   ├── alertmanager/{compose.yml, alertmanager.yml}           # routage des alertes → ntfy + Prefect
 │   ├── loki/ · alloy/                                         # logs centralisés, collecte Docker + masquage
 │   ├── grafana/{compose.yml, provisioning/}                   # dashboards + datasources, SSO Keycloak
-│   └── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
+│   ├── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
+│   └── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
+├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli
+│   └── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset (FastMCP)
 ├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros, packages.yml
 ├── flows/                    # flows Prefect + prefect.yaml (déploiements)
 │   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka, lineage, incident
@@ -391,6 +425,7 @@ make demo-stream   # profil streaming : Redpanda, Debezium, Bytewax, simulateur
 make demo-cdc      # scénario CDC : modifications → Debezium → Prefect → brut
 make demo-observabilite  # profil observabilite : cibles Prometheus, alertes, logs Loki, Grafana
 make demo-ia       # profil ia : indexation de docs/ puis question à l'assistant documentaire
+make demo-assistant # profil ia : serveurs MCP + Chainlit, question à l'agent en CLI (QUESTION="…")
 make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation
 make sante PROFILS="core streaming gouvernance observabilite ia"
 make dbt ARGS=...  # commande dbt dans le worker
@@ -422,6 +457,11 @@ make test          # pytest
   passe dans les URL de connexion) avant stockage dans Loki ; `postgres-exporter` lit avec
   un rôle `pg_monitor` dédié.
 - Ollama n'est jamais exposé hors du réseau Docker ; aucune donnée ne quitte le poste.
+- Assistant MCP : serveurs joignables uniquement sur le réseau Docker ; rôle PostgreSQL
+  `assistant` en lecture seule sur `marts` + transaction `read only` + filtre `SELECT`
+  unique ; une seule action possible (`lancer_deploiement`), sur liste blanche et après
+  confirmation explicite dans l'interface ; accès Chainlit réservé aux groupes Keycloak
+  `administrateurs` et `territoires`.
 - Limites mémoire et CPU sur chaque conteneur.
 
 ## Licence

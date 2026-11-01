@@ -83,6 +83,7 @@ def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> l
         ServiceWeb("Alertmanager (alertes)", "alertes", "/-/healthy", sso, profil="observabilite"),
         ServiceWeb("ntfy (notifications)", "ntfy", "/v1/health", sso, profil="observabilite"),
         ServiceWeb("Ollama (API modèles)", "ollama", "/api/tags", sso, profil="ia"),
+        ServiceWeb("Assistant IA (Chainlit)", "assistant", "/", sso, profil="ia"),
     ]
     return [service for service in tous if service.profil in profils]
 

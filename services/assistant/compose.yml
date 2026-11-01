@@ -1,0 +1,108 @@
+# ------------------------------------------------------------------------------
+# Assistant conversationnel MCP (profil ia, ADR 0017)
+#
+# mcp       : quatre serveurs MCP (dbt, Prefect, PostgreSQL lecture seule, Superset)
+#             montés dans une seule application Starlette, transport Streamable HTTP.
+#             Réseau interne uniquement : tout client MCP du réseau Docker peut les
+#             utiliser (l'assistant, mais aussi un IDE si on l'y connecte).
+# assistant : interface Chainlit (OIDC Keycloak natif, client `assistant`) qui
+#             fait dialoguer le modèle Ollama avec ces outils. Les outils en
+#             écriture demandent une confirmation dans l'interface et sont limités
+#             à une liste blanche (ASSISTANT_DEPLOIEMENTS_AUTORISES).
+# ------------------------------------------------------------------------------
+x-assistant-commun: &assistant-commun
+  # Une seule image pour les deux services ; seul `mcp` la construit afin d'éviter
+  # deux builds concurrents du même tag (échec « already exists » sous Docker Desktop).
+  image: terradata/assistant:latest
+  profiles: ["ia"]
+  networks:
+    - terradata-net
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  mcp:
+    <<: *assistant-commun
+    container_name: terradata-mcp
+    build:
+      context: .
+      dockerfile: services/assistant/Dockerfile
+    environment:
+      TZ: ${TZ}
+      DOMAINE: ${DOMAINE}
+      SUFFIXE_PORT: ${SUFFIXE_PORT:-}
+      # PostgreSQL : rôle `assistant`, lecture seule sur marts (défense en profondeur :
+      # le serveur refuse aussi toute requête qui n'est pas un SELECT).
+      ASSISTANT_PG_URL: postgresql://assistant:${PG_MDP_ASSISTANT}@postgresql:5432/analytic
+      ASSISTANT_SCHEMAS: ${ASSISTANT_SCHEMAS:-marts}
+      # Prefect : lecture des déploiements et exécutions ; lancement limité à la liste.
+      PREFECT_API_URL: http://prefect-server:4200/api
+      ASSISTANT_DEPLOIEMENTS_AUTORISES: ${ASSISTANT_DEPLOIEMENTS_AUTORISES:-transformation-dbt/demo,ingestion-communes/demo}
+      # dbt : lecture des artefacts produits par le worker (manifest, run_results, catalog).
+      DBT_PROJECT_DIR: /opt/dbt
+      # Superset : compte de service pour lister dashboards et jeux de données.
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_ADMIN_UTILISATEUR: ${SUPERSET_ADMIN_UTILISATEUR}
+      SUPERSET_ADMIN_MDP: ${SUPERSET_ADMIN_MDP}
+    command: ["uvicorn", "assistant.serveurs_mcp.serveur:application", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - ./dbt:/opt/dbt:ro
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      prefect-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/sante')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 256m
+    cpus: 0.5
+
+  assistant:
+    <<: *assistant-commun
+    container_name: terradata-assistant
+    environment:
+      TZ: ${TZ}
+      DOMAINE: ${DOMAINE}
+      SUFFIXE_PORT: ${SUFFIXE_PORT:-}
+      MCP_URL: http://mcp:8000
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
+      OLLAMA_THREADS: ${OLLAMA_CPUS:-4}
+      ASSISTANT_MAX_ITERATIONS: ${ASSISTANT_MAX_ITERATIONS:-6}
+      # Chainlit : URL publique (callback OAuth), secret de signature des sessions,
+      # fournisseur Keycloak natif (client `assistant` du realm terradata).
+      CHAINLIT_URL: http://assistant.${DOMAINE}${SUFFIXE_PORT:-}
+      CHAINLIT_AUTH_SECRET: ${ASSISTANT_SECRET_KEY}
+      OAUTH_KEYCLOAK_CLIENT_ID: assistant
+      OAUTH_KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_ASSISTANT_SECRET}
+      OAUTH_KEYCLOAK_REALM: terradata
+      OAUTH_KEYCLOAK_BASE_URL: http://auth.${DOMAINE}${SUFFIXE_PORT:-}
+      OAUTH_KEYCLOAK_NAME: keycloak
+    command: ["chainlit", "run", "assistant/application.py", "--headless", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      mcp:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.assistant.rule: Host(`assistant.${DOMAINE}`)
+      traefik.http.services.assistant.loadbalancer.server.port: "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 512m
+    cpus: 0.5

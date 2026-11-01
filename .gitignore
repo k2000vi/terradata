@@ -36,3 +36,7 @@ dbt/target/
 dbt/logs/
 dbt/dbt_packages/
 dbt/.user.yml
+
+# Chainlit (fichiers générés au démarrage)
+assistant/.chainlit/translations/
+assistant/.files/

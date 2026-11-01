@@ -1,0 +1,32 @@
+[project]
+# Télémétrie désactivée : plateforme interne.
+enable_telemetry = false
+session_timeout = 3600
+user_session_timeout = 1296000
+cache = false
+allow_origins = ["*"]
+
+[features]
+unsafe_allow_html = false
+latex = false
+auto_tag_thread = true
+edit_message = false
+
+[features.spontaneous_file_upload]
+enabled = false
+
+[features.audio]
+enabled = false
+
+# Les serveurs MCP sont fixés par la plateforme : l'utilisateur ne peut pas en ajouter.
+[features.mcp]
+enabled = false
+
+[UI]
+name = "Assistant terradata"
+description = "Interrogez la plateforme data en langage naturel (PostgreSQL, dbt, Prefect, Superset)."
+default_theme = "light"
+cot = "tool_call"
+
+[meta]
+generated_by = "2.12.0"

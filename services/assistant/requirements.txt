@@ -1,0 +1,7 @@
+# Interface conversationnelle (OIDC Keycloak natif, étapes d'outils dépliables).
+chainlit==2.12.0
+# SDK MCP : Chainlit impose la branche 1.x (mcp<2) ; serveurs et client partagent la même version.
+mcp>=1.28.1,<2
+httpx>=0.28,<1
+psycopg[binary]>=3.2,<4
+uvicorn>=0.35,<1

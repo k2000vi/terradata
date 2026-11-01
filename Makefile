@@ -8,7 +8,7 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-incident dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-incident dbt up down ps logs sante clean lint test
 
 PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia
 
@@ -73,6 +73,11 @@ demo-ia: ## Démarre Ollama (téléchargement des modèles au 1er lancement), in
 	docker exec terradata-prefect-worker prefect deployment run indexer-documentation/demo --watch
 	docker exec terradata-prefect-worker python -X utf8 -m ia.repondre "$(or $(QUESTION),Comment la RLS Superset est-elle configurée ?)"
 
+demo-assistant: ## Démarre l'assistant conversationnel (serveurs MCP + Chainlit) et pose une question en CLI
+	$(COMPOSE) --profile core --profile ia up -d --build --wait
+	docker exec terradata-assistant python -X utf8 -m assistant.cli "$(or $(QUESTION),Quelles sont les 5 communes les plus peuplées et dans quelle intercommunalité ?)"
+	@$(PYTHON) scripts/afficher_acces.py --profils core ia
+
 demo-incident: ## Provoque un échec dbt (donnée invalide) -> diagnostic IA -> alerte ntfy ; puis répare
 	@$(PYTHON) scripts/afficher_incident.py --provoquer
 	-docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
@@ -104,8 +109,8 @@ clean: ## Arrête tout ET supprime les volumes (destructif, demande confirmation
 	$(COMPOSE) --profile "*" down -v --remove-orphans
 
 lint: ## Vérifie le code Python (ruff) et la configuration Compose
-	ruff check scripts flows streaming services/debezium services/keycloak/realm tests
-	ruff format --check scripts flows streaming services/debezium services/keycloak/realm tests
+	ruff check scripts flows streaming assistant services/debezium services/keycloak/realm tests
+	ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm tests
 	@$(COMPOSE) $(PROFILS_TOUS) config --quiet
 
 test: ## Lance les tests Python

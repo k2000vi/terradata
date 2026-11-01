@@ -48,6 +48,7 @@ creer_role marquez         "$PG_MDP_MARQUEZ"
 creer_role nifi_registry   "$PG_MDP_NIFI_REGISTRY"
 creer_role streaming       "$PG_MDP_STREAMING"
 creer_role grafana         "$PG_MDP_GRAFANA"
+creer_role assistant       "$PG_MDP_ASSISTANT"
 
 # Debezium lit le WAL : il lui faut l'attribut REPLICATION (pas superuser).
 creer_role debezium        "$PG_MDP_DEBEZIUM"
@@ -84,12 +85,12 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     CREATE SCHEMA rls     AUTHORIZATION dbt;
     CREATE SCHEMA rag     AUTHORIZATION dbt;
 
-    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana;
+    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana, assistant;
 
-    -- grafana lit les marts pour les dashboards métier (lecture seule).
-    GRANT USAGE ON SCHEMA marts TO grafana;
+    -- grafana (dashboards métier) et assistant (serveur MCP, ADR 0017) lisent les marts.
+    GRANT USAGE ON SCHEMA marts TO grafana, assistant;
     ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA marts
-        GRANT SELECT ON TABLES TO grafana;
+        GRANT SELECT ON TABLES TO grafana, assistant;
 
     -- prefect_worker charge les données brutes et les embeddings.
     GRANT USAGE, CREATE ON SCHEMA brut, rag TO prefect_worker;

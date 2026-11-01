@@ -16,8 +16,8 @@ jobs:
         run: uv sync --group dev
       - name: Ruff (lint et format)
         run: |
-          uv run ruff check scripts flows streaming services/debezium services/keycloak/realm tests
-          uv run ruff format --check scripts flows streaming services/debezium services/keycloak/realm tests
+          uv run ruff check scripts flows streaming assistant services/debezium services/keycloak/realm tests
+          uv run ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm tests
       - name: Tests unitaires
         run: uv run pytest -q
       - name: Valider la configuration Compose

@@ -11,7 +11,8 @@
 #   streaming     Redpanda + Console, Debezium (CDC), Bytewax, simulateur IoT (~3,5 Go)
 #   gouvernance   Marquez (lineage OpenLineage) (~1 Go)
 #   observabilite Prometheus, Grafana, Loki, Alloy, Alertmanager, ntfy (~1,5 Go)
-#   ia            Ollama (modèles locaux CPU, ~6 Go en charge)
+#   ia            Ollama (modèles locaux CPU, ~6 Go en charge), serveurs MCP et
+#                 assistant Chainlit (ADR 0017)
 #   (à venir)     ingestion (NiFi, ADR 0016)
 # ------------------------------------------------------------------------------
 name: terradata
@@ -52,6 +53,8 @@ include:
   - path: services/grafana/compose.yml
     project_directory: .
   - path: services/ollama/compose.yml
+    project_directory: .
+  - path: services/assistant/compose.yml
     project_directory: .
 
 networks:
