@@ -3,6 +3,10 @@
 Authentification par Keycloak (SSO de la plateforme) ; chaque appel d'outil est
 affiché comme une étape, et toute action non lecture seule (lancer un flow)
 demande une confirmation explicite à l'utilisateur.
+
+La commande `/construire <sujet> <url> [cle=valeur…] [description]` lance les agents
+de construction (ADR 0019) : la proposition est écrite dans `propositions/<sujet>/`
+et s'applique ensuite depuis le poste hôte (`make construire-appliquer`).
 """
 
 import os
@@ -10,12 +14,14 @@ from typing import Any
 
 import chainlit as cl
 
-from assistant import agent, client_mcp
+from assistant import agent, client_mcp, construire
+from assistant.construction import chef_de_projet
 from assistant.modele import ClientOllama
 
 MCP_URL = os.environ.get("MCP_URL", "http://mcp:8000")
 MAX_ITERATIONS = int(os.environ.get("ASSISTANT_MAX_ITERATIONS", "6"))
 GROUPES_AUTORISES = ("administrateurs", "territoires")
+GROUPE_APPLICATION = "administrateurs"
 
 STARTERS = [
     (
@@ -25,6 +31,11 @@ STARTERS = [
     ("Dernier build dbt", "Le dernier build dbt s'est-il bien passé ? Y a-t-il des tests en échec ?"),
     ("Exécutions Prefect", "Quelles sont les dernières exécutions Prefect et leur état ?"),
     ("Tableaux de bord", "Quels tableaux de bord Superset sont disponibles et que contiennent-ils ?"),
+    (
+        "Construire un pipeline",
+        "/construire piezometrie_stations https://hubeau.eaufrance.fr/api/v1/niveaux_nappes/stations "
+        "code_departement=24 Stations de mesure du niveau des nappes",
+    ),
 ]
 
 
@@ -85,9 +96,62 @@ async def afficher_etape(evenement: agent.EvenementOutil) -> None:
         etape.output = evenement.resultat
 
 
+def utilisateur_peut_appliquer() -> bool:
+    """Seuls les administrateurs voient les commandes d'application (ADR 0019)."""
+    utilisateur = cl.user_session.get("user")
+    groupes = (utilisateur.metadata if utilisateur else {}).get("groupes", [])
+    return GROUPE_APPLICATION in groupes
+
+
+def resumer_construction(rapport: chef_de_projet.Rapport) -> str:
+    """Compte rendu Markdown des trois agents et de la suite à donner."""
+    verdict = "✅ prête à relire" if rapport.ok else "❌ incomplète"
+    lignes = [f"### Proposition « {rapport.demande.sujet} » — {verdict}"]
+    for etape in rapport.etapes:
+        coche = "✅" if etape.ok else "❌"
+        lignes.append(
+            f"- {coche} **{etape.agent}** ({etape.essais} essai(s), {etape.duree_s} s) : {etape.resume}"
+        )
+        lignes.extend(f"    - ⚠️ {erreur}" for erreur in etape.erreurs)
+    lignes.append(f"\nFichiers : {', '.join(f'`{f}`' for f in rapport.fichiers) or 'aucun'}")
+    if utilisateur_peut_appliquer():
+        sujet = rapport.demande.sujet
+        lignes.append(
+            "\nSur le poste qui héberge la plateforme :\n"
+            f"```\nmake construire-revoir SUJET={sujet}\nmake construire-appliquer SUJET={sujet}\n"
+            f"make construire-rejeter SUJET={sujet}\n```"
+        )
+    else:
+        lignes.append(
+            "\nUn administrateur peut relire puis appliquer cette proposition (`make construire-appliquer`)."
+        )
+    return "\n".join(lignes)
+
+
+async def construire_pipeline(texte: str) -> str:
+    """Mode « Construire » : les trois agents produisent une proposition, étapes visibles."""
+    try:
+        demande = construire.analyser_commande(texte)
+        outils = await client_mcp.lister_outils(MCP_URL, ("construction",))
+        await cl.Message(
+            content=f"🏗️ Construction de **{demande.sujet}** depuis {demande.url} — "
+            "ingestion, modélisation puis restitution. Rien n'est exécuté sur la plateforme."
+        ).send()
+        rapport = await chef_de_projet.construire(
+            demande, outils, executer, construire.fabrique_modele, observer=afficher_etape
+        )
+    except (ValueError, RuntimeError, ConnectionError) as erreur:
+        return f"⚠️ Construction impossible : {erreur}"
+    return resumer_construction(rapport)
+
+
 @cl.on_message
 async def repondre(message: cl.Message) -> None:
-    """Traite une question de l'utilisateur via la boucle d'agent."""
+    """Traite une question de l'utilisateur via la boucle d'agent (ou une commande /construire)."""
+    if message.content.strip().lower().startswith("/construire"):
+        await cl.Message(content=await construire_pipeline(message.content)).send()
+        return
+
     outils: list[client_mcp.Outil] = cl.user_session.get("outils") or []
     messages: list[dict] = cl.user_session.get("messages") or []
     modele: ClientOllama = cl.user_session.get("modele")

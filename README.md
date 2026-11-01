@@ -333,6 +333,32 @@ sans framework) est testée avec un faux modèle.
 
 Pourquoi MCP + Chainlit, et quelles limites : [ADR 0017](docs/adr/0017-agent-mcp-chainlit.md).
 
+## Construire un pipeline en une phrase : agents de construction (profil `ia`)
+
+```bash
+make demo-construire                                  # démarre le profil ia, puis les agents proposent un pipeline Hub'Eau
+make construire SUJET=qualite_eau_potable \
+     URL=https://hubeau.eaufrance.fr/api/v1/qualite_eau_potable/resultats_dis \
+     PARAMS=code_departement=24 DESCRIPTION="Analyses de l'eau distribuée"
+make construire-revoir SUJET=qualite_eau_potable      # rapport, destinations, code, dashboard
+make construire-appliquer SUJET=qualite_eau_potable   # branche agent/…, prefect deploy, ingestion, dbt build, Superset
+make construire-rejeter SUJET=qualite_eau_potable     # ou on jette
+```
+
+Trois **agents** spécialisés — ingestion, modélisation, restitution — enchaînés par un chef de
+projet (du Python, pas un modèle) produisent dans `propositions/<sujet>/` un flow Prefect, un
+`stg_` et un `fct_`/`dim_` dbt avec `schema.yml` et tests, une spécification de dashboard
+Superset (RLS si un code INSEE est détecté) et un `RAPPORT.md`. Le modèle n'écrit **pas de
+code** : il inspecte la source, corrige un **contrat de données** (`contrat.yml`), et le code
+est instancié depuis des gabarits qui portent les conventions du projet. Chaque fichier est
+validé à blanc (AST Python sur liste blanche, SQL par sqlglot, colonnes du dashboard) et
+**rien n'est exécuté** tant qu'un humain n'a pas lancé `construire-appliquer`. Le même parcours
+est disponible dans Chainlit avec `/construire <sujet> <url> [cle=valeur] [description]`, et
+`make construire-evaluer` rejoue trois sources de référence avec et sans modèle.
+
+Décisions et limites (ce que les gabarits couvrent, ce qu'ils ne couvrent pas) :
+[ADR 0019](docs/adr/0019-agents-de-construction.md).
+
 ## Architecture
 
 ```
@@ -362,9 +388,10 @@ Pourquoi MCP + Chainlit, et quelles limites : [ADR 0017](docs/adr/0017-agent-mcp
   │ Prometheus → Alertmanager → ntfy (+ Prefect) │ │ flows/ia : RAG sur docs/ (pgvector), │
   │ Grafana (SSO) : métriques + logs + alertes   │ │ diagnostic d'incident Prefect         │
   └──────────────────────────────────────────┘     │ assistant.* : Chainlit (OIDC) ──► mcp │
-                                                   │   4 serveurs MCP : postgresql · dbt · │
-                                                   │   prefect · superset (14 outils)      │
-                                                   └──────────────────────────────────────┘
+  │   5 serveurs MCP : postgresql · dbt · │
+  │   prefect · superset · construction   │
+  │   (25 outils) → propositions/<sujet>/ │
+  └──────────────────────────────────────┘
 ```
 
 Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
@@ -416,7 +443,10 @@ terradata/
 │   ├── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
 │   └── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
 ├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli
-│   └── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset (FastMCP)
+│   ├── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset, construction (FastMCP)
+│   └── construction/         # agents de construction : contrat, inspection, gabarits, validations, chef de projet
+├── propositions/             # sorties des agents (ignoré par git), appliquées par scripts/construire_appliquer.py
+├── evaluation/sources.yml    # sources rejouées par make construire-evaluer
 ├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros, packages.yml
 ├── flows/                    # flows Prefect + prefect.yaml (déploiements)
 │   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka, lineage, incident
@@ -449,6 +479,8 @@ make demo-ia       # profil ia : indexation de docs/ puis question à l'assistan
 make demo-assistant # profil ia : serveurs MCP + Chainlit, question à l'agent en CLI (QUESTION="…")
 make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation
 make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt, résumé du catalogue
+make demo-construire # profil ia : les agents proposent un pipeline complet (SUJET= URL= PARAMS= avec make construire)
+make construire-revoir / construire-appliquer / construire-rejeter SUJET=…   # relecture humaine puis application
 make sante PROFILS="core streaming gouvernance observabilite ia catalogue"
 make dbt ARGS=...  # commande dbt dans le worker
 make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)

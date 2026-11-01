@@ -1,0 +1,21 @@
+# Sources open data rejouées par `make construire-evaluer` (ADR 0019).
+# Chaque entrée devient `python -m assistant.construire --sujet … --url … --param …`.
+# Les trois couvrent les cas vus par les gabarits : API Hub'Eau paginée (stations
+# géolocalisées), API Hub'Eau temporelle (mesures datées), CSV volumineux data.gouv.
+sources:
+  - sujet: piezometrie_stations
+    description: Stations de mesure du niveau des nappes phréatiques (Hub'Eau).
+    url: https://hubeau.eaufrance.fr/api/v1/niveaux_nappes/stations
+    parametres:
+      code_departement: "24"
+
+  - sujet: qualite_eau_potable
+    description: Résultats d'analyses de la qualité de l'eau distribuée (Hub'Eau).
+    url: https://hubeau.eaufrance.fr/api/v1/qualite_eau_potable/resultats_dis
+    parametres:
+      code_departement: "24"
+
+  - sujet: bornes_recharge_irve
+    description: Bornes de recharge pour véhicules électriques (data.gouv.fr, CSV national).
+    url: https://www.data.gouv.fr/fr/datasets/r/eb76d20a-8501-400e-b336-d85724de5435
+    parametres: {}

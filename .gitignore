@@ -40,3 +40,8 @@ dbt/.user.yml
 # Chainlit (fichiers générés au démarrage)
 assistant/.chainlit/translations/
 assistant/.files/
+
+# Propositions des agents de construction (ADR 0019) : revues puis appliquées, jamais versionnées
+propositions/*
+!propositions/.gitkeep
+evaluation/resultats.json

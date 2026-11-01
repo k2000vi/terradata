@@ -23,6 +23,8 @@ services:
       OLLAMA_NUM_PARALLEL: "1"
       OLLAMA_MODELE_EMBEDDING: ${OLLAMA_MODELE_EMBEDDING:-bge-m3}
       OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
+      # Modèle code des agents de construction (ADR 0019) ; vide = même modèle que la génération.
+      OLLAMA_MODELE_CODE: ${OLLAMA_MODELE_CODE:-}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -30,8 +32,10 @@ services:
         PID_SERVEUR=$$!
         echo ">> attente du serveur Ollama"
         until ollama list > /dev/null 2>&1; do sleep 2; done
-        for modele in "$$OLLAMA_MODELE_EMBEDDING" "$$OLLAMA_MODELE_GENERATION"; do
-          if ollama list | grep -q "^$$modele"; then
+        for modele in "$$OLLAMA_MODELE_EMBEDDING" "$$OLLAMA_MODELE_GENERATION" "$$OLLAMA_MODELE_CODE"; do
+          if [ -z "$$modele" ]; then
+            continue
+          elif ollama list | grep -q "^$$modele"; then
             echo ">> modèle déjà présent : $$modele"
           else
             echo ">> téléchargement du modèle : $$modele"

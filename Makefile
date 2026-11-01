@@ -8,7 +8,7 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident demo-construire construire construire-revoir construire-appliquer construire-rejeter construire-evaluer dbt up down ps logs sante clean lint test
 
 PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue
 
@@ -89,6 +89,30 @@ demo-incident: ## Provoque un échec dbt (donnée invalide) -> diagnostic IA -> 
 	@$(PYTHON) scripts/afficher_incident.py
 	docker exec terradata-prefect-worker prefect deployment run ingestion-communes/demo --watch
 	docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
+
+# --- Agents de construction (ADR 0019) : une phrase -> flow + modèles dbt + dashboard, relus par un humain
+CONSTRUIRE_PARAMS := $(foreach p,$(PARAMS),--param $(p))
+
+demo-construire: ## Démarre le profil ia puis fait proposer par les agents un pipeline Hub'Eau (stations piézométriques)
+	$(COMPOSE) --profile core --profile ia up -d --build --wait
+	$(MAKE) construire SUJET=piezometrie_stations URL=https://hubeau.eaufrance.fr/api/v1/niveaux_nappes/stations PARAMS=code_departement=24 DESCRIPTION="Stations de mesure du niveau des nappes"
+	$(MAKE) construire-revoir SUJET=piezometrie_stations
+
+construire: ## Les agents proposent un pipeline : make construire SUJET=x URL=https://… [PARAMS="k=v k2=v2"] [DESCRIPTION=…] [SANS_MODELE=1]
+	docker exec terradata-mcp python -X utf8 -m assistant.construire --sujet $(SUJET) --url "$(URL)" $(CONSTRUIRE_PARAMS) $(if $(DESCRIPTION),--description "$(DESCRIPTION)") $(if $(SANS_MODELE),--sans-modele)
+
+construire-revoir: ## Affiche une proposition (rapport, fichiers, destinations, dashboard) : make construire-revoir SUJET=x
+	@$(PYTHON) scripts/construire_revoir.py $(SUJET)
+
+construire-appliquer: ## Applique une proposition : branche agent/<sujet>, copie, ingestion, dbt, dashboard Superset
+	@$(PYTHON) scripts/confirmer.py "Appliquer la proposition $(SUJET) dans le dépôt et l'exécuter ?"
+	$(PYTHON) scripts/construire_appliquer.py $(SUJET) $(if $(FORCER),--forcer)
+
+construire-rejeter: ## Supprime une proposition refusée : make construire-rejeter SUJET=x
+	@$(PYTHON) scripts/construire_rejeter.py $(SUJET)
+
+construire-evaluer: ## Rejoue les agents sur evaluation/sources.yml et écrit evaluation/resultats.json [SANS_MODELE=1]
+	docker exec terradata-mcp python -X utf8 -m assistant.evaluer $(if $(SANS_MODELE),--sans-modele)
 
 dbt: ## Lance dbt dans le worker, ex. make dbt ARGS="test --select marts" (défaut : build)
 	docker exec -w /opt/prefect/dbt terradata-prefect-worker dbt deps --quiet
