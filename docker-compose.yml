@@ -15,6 +15,7 @@
 #                 assistant Chainlit (ADR 0017)
 #   catalogue     OpenMetadata + OpenSearch (~3,5 Go, ADR 0018) : à lancer avec
 #                 `core` seul sur un poste 16 Go
+#   atelier       JupyterLab d'exploration (~1 Go, ADR 0021) : brouillons, jamais pipelines
 #   (à venir)     ingestion (NiFi, ADR 0016)
 # ------------------------------------------------------------------------------
 name: terradata
@@ -59,6 +60,8 @@ include:
   - path: services/assistant/compose.yml
     project_directory: .
   - path: services/openmetadata/compose.yml
+    project_directory: .
+  - path: services/jupyter/compose.yml
     project_directory: .
 
 networks:

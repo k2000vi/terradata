@@ -4,8 +4,8 @@
 # premier démarrage du volume, par l'entrypoint officiel PostgreSQL).
 #
 # Principe du moindre privilège : chaque service possède sa base ; la base
-# `analytic` a trois rôles (propriétaire dbt, écriture prefect_worker,
-# lecture seule superset_ro).
+# `analytic` a quatre rôles (propriétaire dbt, écriture prefect_worker,
+# lecture seule superset_ro et atelier).
 # ------------------------------------------------------------------------------
 set -euo pipefail
 
@@ -53,6 +53,8 @@ creer_role assistant       "$PG_MDP_ASSISTANT"
 # `openmetadata` + rôle `catalogue` qui lit le schéma des tables de analytic.
 creer_role openmetadata    "$PG_MDP_OPENMETADATA"
 creer_role catalogue       "$PG_MDP_CATALOGUE"
+# Atelier JupyterLab (profil atelier, ADR 0021) : lecture seule, jamais d'écriture.
+creer_role atelier         "$PG_MDP_ATELIER"
 
 # Debezium lit le WAL : il lui faut l'attribut REPLICATION (pas superuser).
 creer_role debezium        "$PG_MDP_DEBEZIUM"
@@ -90,7 +92,17 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname analytic <<'SQL'
     CREATE SCHEMA rls     AUTHORIZATION dbt;
     CREATE SCHEMA rag     AUTHORIZATION dbt;
 
-    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana, assistant, catalogue;
+    GRANT CONNECT ON DATABASE analytic TO prefect_worker, superset_ro, streaming, debezium, grafana, assistant, catalogue, atelier;
+
+    -- atelier (JupyterLab, ADR 0021) : SELECT sur toutes les couches, y compris les
+    -- embeddings rag ; aucun CREATE, donc impossible d'y laisser une table de brouillon.
+    GRANT USAGE ON SCHEMA brut, staging, marts, rls, rag TO atelier;
+    ALTER DEFAULT PRIVILEGES FOR ROLE dbt IN SCHEMA staging, marts, rls
+        GRANT SELECT ON TABLES TO atelier;
+    ALTER DEFAULT PRIVILEGES FOR ROLE prefect_worker IN SCHEMA brut, rag
+        GRANT SELECT ON TABLES TO atelier;
+    ALTER DEFAULT PRIVILEGES FOR ROLE streaming IN SCHEMA brut
+        GRANT SELECT ON TABLES TO atelier;
 
     -- catalogue (OpenMetadata) lit les métadonnées des couches dbt et de rls ; SELECT
     -- sur les tables pour que le profilage reste possible si on l'active.

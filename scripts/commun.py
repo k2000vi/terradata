@@ -87,6 +87,7 @@ def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> l
         ServiceWeb(
             "OpenMetadata (catalogue)", "catalogue", "/api/v1/system/version", sso, profil="catalogue"
         ),
+        ServiceWeb("JupyterLab (atelier)", "jupyter", "/api", sso, profil="atelier"),
     ]
     return [service for service in tous if service.profil in profils]
 

@@ -51,6 +51,7 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
 | Assistant IA | http://assistant.terradata.localhost | Chat avec la plateforme via MCP (profil `ia`, OIDC) |
 | OpenMetadata | http://catalogue.terradata.localhost | Catalogue de données : recherche, descriptions dbt, tests, lineage (profil `catalogue`, OIDC) |
+| JupyterLab | http://jupyter.terradata.localhost | Atelier d'exploration : DuckDB sur S3, Polars, `analytic` en lecture seule, Ollama (profil `atelier`, SSO) |
 
 Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
 affiche les comptes et ce que chacun peut voir.
@@ -377,6 +378,32 @@ est disponible dans Chainlit avec `/construire <sujet> <url> [cle=valeur] [descr
 Décisions et limites (ce que les gabarits couvrent, ce qu'ils ne couvrent pas) :
 [ADR 0019](docs/adr/0019-agents-de-construction.md).
 
+## Explorer avant d'industrialiser : atelier JupyterLab (profil `atelier`)
+
+```bash
+make atelier            # démarre le profil atelier (+ ≈ 1 Go de RAM), affiche l'URL et les droits
+make atelier-executer   # exécute les trois carnets de référence dans le conteneur (comme la CI)
+make atelier-hook       # active une fois le filtre git nbstripout après le clone
+```
+
+http://jupyter.terradata.localhost (SSO, groupe `administrateurs`) ouvre un JupyterLab déjà
+connecté : DuckDB avec `httpfs` sur la zone brute S3, Polars, SQLAlchemy vers `analytic` avec
+le rôle **`atelier` en lecture seule** (un `INSERT` est refusé par PostgreSQL), client Ollama.
+Trois carnets dans `notebooks/` montrent le parcours attendu :
+
+| Carnet | Question | Ce qu'il produit |
+|---|---|---|
+| `01_explorer_une_source` | à quoi ressemble cette source open data ? | profil des colonnes, clé candidate, brouillon de `contrat.yml` pour les agents de construction |
+| `02_zone_brute_duckdb` | la zone brute S3 et `brut.*` racontent-ils la même chose ? | inventaire des Parquet, comparaison des volumes et des top-N |
+| `03_prompt_rag` | le RAG retrouve-t-il le bon passage ? | rappel@3 sur un jeu de questions, réponse citée, question piège refusée |
+
+Règle du projet : **le notebook est un brouillon, jamais un pipeline**. Aucun carnet n'est
+planifié ni appelé par Prefect (un test CI l'interdit), les sorties ne sont jamais commitées
+(filtre git `nbstripout`), et le résultat d'un carnet est un artefact — contrat, constat,
+mesure — qui devient ensuite un flow ou un modèle dbt. Les carnets sont exécutés en CI comme
+des tests. Pourquoi pas JupyterHub ni papermill :
+[ADR 0021](docs/adr/0021-atelier-exploration.md).
+
 ## Architecture
 
 ```
@@ -411,12 +438,15 @@ Décisions et limites (ce que les gabarits couvrent, ce qu'ils ne couvrent pas) 
   │   observabilite · acces · construction│
   │   (38 outils) → propositions/<sujet>/ │
   └──────────────────────────────────────┘
+
+  Atelier (profil atelier) : JupyterLab (SSO) ── rôle `atelier` lecture seule ──► analytic · S3 (DuckDB) · Ollama
 ```
 
 Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
 (Redpanda, Console, Debezium, Bytewax, simulateur), `gouvernance` (Marquez),
 `observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters), `ia`
-(Ollama, serveurs MCP, assistant Chainlit) et `catalogue` (OpenMetadata, OpenSearch). Chaque
+(Ollama, serveurs MCP, assistant Chainlit), `catalogue` (OpenMetadata, OpenSearch) et
+`atelier` (JupyterLab). Chaque
 profil est optionnel : les flows
 détectent l'absence de Marquez, d'Ollama ou d'Alertmanager et continuent sans eux. Les
 étapes suivantes sont décrites dans la [feuille de route](docs/feuille-de-route.md).
@@ -460,7 +490,9 @@ terradata/
 │   ├── grafana/{compose.yml, provisioning/}                   # dashboards + datasources, SSO Keycloak
 │   ├── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
 │   ├── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
-│   └── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
+│   ├── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
+│   └── jupyter/{compose.yml, Dockerfile}                      # atelier d'exploration (profil atelier), SSO, lecture seule
+├── notebooks/                # carnets de référence (01 source, 02 zone brute DuckDB, 03 prompt RAG), sorties nettoyées ; brouillons/ ignoré
 ├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli, impact, incident
 │   ├── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset, catalogue, observabilite, acces, construction
 │   └── construction/         # agents de construction : contrat, inspection, gabarits, validations, chef de projet
@@ -501,7 +533,8 @@ make demo-impact   # profils gouvernance + ia : lignage aval → dashboards → 
 make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt, résumé du catalogue
 make demo-construire # profil ia : les agents proposent un pipeline complet (SUJET= URL= PARAMS= avec make construire)
 make construire-revoir / construire-appliquer / construire-rejeter SUJET=…   # relecture humaine puis application
-make sante PROFILS="core streaming gouvernance observabilite ia catalogue"
+make atelier       # profil atelier : JupyterLab (SSO) ; atelier-executer rejoue les carnets, atelier-hook active nbstripout
+make sante PROFILS="core streaming gouvernance observabilite ia catalogue atelier"
 make dbt ARGS=...  # commande dbt dans le worker
 make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)
 make ps            # état et santé des conteneurs

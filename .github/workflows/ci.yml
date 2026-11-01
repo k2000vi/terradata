@@ -23,7 +23,7 @@ jobs:
       - name: Valider la configuration Compose
         run: |
           cp .env.example .env
-          docker compose --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue config --quiet
+          docker compose --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue --profile atelier config --quiet
 
   demo:
     name: Démarrage du socle et vérification de santé
@@ -50,9 +50,13 @@ jobs:
         run: docker exec terradata-prefect-worker prefect deployment run transformation-dbt/demo --watch
       - name: Provisionner Superset (dashboards, RLS)
         run: python scripts/superset_provisionner.py
+      - name: Exécuter les notebooks de l'atelier (ADR 0021, sans sortie commitée)
+        run: |
+          docker compose --profile core --profile atelier up -d --build --wait --wait-timeout 600 jupyter
+          make atelier-executer
       - name: Logs en cas d'échec
         if: failure()
-        run: docker compose --profile core logs --tail=200
+        run: docker compose --profile core --profile atelier logs --tail=200
       - name: Arrêter
         if: always()
-        run: docker compose --profile core down -v
+        run: docker compose --profile core --profile atelier down -v

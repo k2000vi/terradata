@@ -4,3 +4,8 @@
 *.png binary
 *.webp binary
 *.parquet binary
+
+# Atelier JupyterLab (ADR 0021) : les sorties des notebooks sont retirées au commit.
+# Activer une fois par clone : make atelier-hook  (installe le filtre nbstripout).
+*.ipynb filter=nbstripout
+*.ipynb diff=ipynb

@@ -1,0 +1,79 @@
+# ------------------------------------------------------------------------------
+# Atelier d'exploration — JupyterLab (profil atelier, ADR 0021)
+#
+# Un endroit pour regarder une donnée AVANT de l'industrialiser : un noyau
+# Python avec DuckDB (zone brute S3), Polars, SQLAlchemy vers `analytic`
+# (rôle `atelier`, lecture seule) et un client Ollama. Le dossier ./notebooks
+# du dépôt est monté : les carnets sont versionnés, leurs sorties sont
+# retirées au commit par nbstripout (filtre git déclaré dans .gitattributes).
+#
+# Règle : le notebook est un brouillon, jamais un pipeline. Rien ici n'est
+# planifié ni appelé par Prefect (test CI `tests/test_atelier.py`).
+#
+# Accès : jupyter.<domaine>, derrière oauth2-proxy (groupe `administrateurs`).
+# L'authentification propre de Jupyter est désactivée (pas de token) : seul
+# Traefik + SSO y donne accès, le port 8888 n'est pas publié.
+# ------------------------------------------------------------------------------
+services:
+  jupyter:
+    image: terradata/jupyter:latest
+    container_name: terradata-jupyter
+    profiles: ["atelier"]
+    build:
+      context: .
+      dockerfile: services/jupyter/Dockerfile
+      args:
+        VERSION_JUPYTER: ${VERSION_JUPYTER}
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      oauth2-proxy:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      DOMAINE: ${DOMAINE}
+      SUFFIXE_PORT: ${SUFFIXE_PORT:-}
+      # PostgreSQL : rôle `atelier`, SELECT seulement sur brut, staging, marts, rls, rag.
+      ATELIER_PG_URL: postgresql+psycopg://atelier:${PG_MDP_ATELIER}@postgresql:5432/analytic
+      # Zone brute S3 (RustFS) lue par DuckDB httpfs et boto3.
+      S3_ENDPOINT: http://rustfs:9000
+      S3_CLE_ACCES: ${S3_CLE_ACCES}
+      S3_CLE_SECRETE: ${S3_CLE_SECRETE}
+      S3_BUCKET_BRUT: ${S3_BUCKET_BRUT:-brut}
+      # Ollama (profil ia) : le notebook 03 se replie proprement s'il est arrêté.
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODELE_EMBEDDING: ${OLLAMA_MODELE_EMBEDDING:-bge-m3}
+      OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
+      # Image Jupyter Docker Stacks : lab par défaut, pas de token (SSO en amont).
+      DOCKER_STACKS_JUPYTER_CMD: lab
+    command:
+      - start-notebook.py
+      - --IdentityProvider.token=
+      - --ServerApp.password=
+      - --ServerApp.root_dir=/home/jovyan/work
+      - --ServerApp.allow_remote_access=True
+      - --ServerApp.trust_xheaders=True
+      - --ServerApp.allow_origin=http://jupyter.${DOMAINE}${SUFFIXE_PORT:-}
+    volumes:
+      - ./notebooks:/home/jovyan/work
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.jupyter.rule: Host(`jupyter.${DOMAINE}`)
+      traefik.http.routers.jupyter.middlewares: sso@docker
+      traefik.http.services.jupyter.loadbalancer.server.port: "8888"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8888/api > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 1g
+    cpus: 1.0
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

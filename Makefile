@@ -8,9 +8,9 @@ PYTHON  := python -X utf8
 
 .DEFAULT_GOAL := aide
 
-.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident demo-impact demo-construire construire construire-revoir construire-appliquer construire-rejeter construire-evaluer dbt up down ps logs sante clean lint test
+.PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident demo-impact demo-construire construire construire-revoir construire-appliquer construire-rejeter construire-evaluer atelier atelier-executer atelier-hook dbt up down ps logs sante clean lint test
 
-PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue
+PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue --profile atelier
 
 aide: ## Affiche cette aide
 	@$(PYTHON) scripts/afficher_aide.py Makefile
@@ -94,6 +94,19 @@ demo-impact: ## Démarre gouvernance + ia puis répond sans modèle : « si je c
 	$(COMPOSE) --profile core --profile gouvernance --profile ia up -d --build --wait
 	@$(PYTHON) scripts/afficher_impact.py $(or $(TABLE),marts.dim_commune)
 
+# --- Atelier d'exploration (ADR 0021) : JupyterLab, brouillons jamais pipelines
+atelier: ## Démarre JupyterLab (profil atelier, SSO administrateurs) avec DuckDB, Polars, SQLAlchemy, Ollama
+	$(COMPOSE) --profile core --profile atelier up -d --build --wait
+	@$(PYTHON) scripts/afficher_acces.py --profils core atelier
+
+atelier-executer: ## Exécute les trois notebooks de référence dans le conteneur (sorties dans /tmp, jamais dans git)
+	docker exec terradata-jupyter jupyter nbconvert --to notebook --execute --ExecutePreprocessor.timeout=900 --output /tmp/01.ipynb /home/jovyan/work/01_explorer_une_source.ipynb
+	docker exec terradata-jupyter jupyter nbconvert --to notebook --execute --ExecutePreprocessor.timeout=900 --output /tmp/02.ipynb /home/jovyan/work/02_zone_brute_duckdb.ipynb
+	docker exec terradata-jupyter jupyter nbconvert --to notebook --execute --ExecutePreprocessor.timeout=900 --output /tmp/03.ipynb /home/jovyan/work/03_prompt_rag.ipynb
+
+atelier-hook: ## Installe le filtre git nbstripout (une fois par clone) : les sorties ne sont jamais commitées
+	@$(PYTHON) -m nbstripout --install
+	@echo "Filtre nbstripout installé dans .git/config (attributs : .gitattributes)."
 # --- Agents de construction (ADR 0019) : une phrase -> flow + modèles dbt + dashboard, relus par un humain
 CONSTRUIRE_PARAMS := $(foreach p,$(PARAMS),--param $(p))
 

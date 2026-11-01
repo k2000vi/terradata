@@ -14,7 +14,7 @@ Chaque jalon laisse la plateforme dans un état démarrable et testé.
 | J8 — Catalogue (optionnel) | OpenMetadata 2.0 + OpenSearch en profil `catalogue` (≈ 3,5 Go, désactivé par défaut) ; base `openmetadata` sur l'instance PostgreSQL partagée ; ingestion **sans Airflow** (conteneur one-shot : PostgreSQL puis artefacts dbt → descriptions, tests, lineage) ; UI derrière le SSO ; Marquez conservé pour le lineage d'exécution ([ADR 0018](adr/0018-openmetadata-profil-catalogue.md)) ; `make demo-catalogue` | ✅ |
 | J9 — Agents de construction | Trois agents spécialisés (**ingestion**, **modélisation**, **restitution**) enchaînés par un chef de projet en Python ; le modèle inspecte la source et corrige un **contrat de données** (`contrat.yml`), le code (flow Prefect, `stg_`/`fct_` dbt + `schema.yml`, dashboard Superset avec RLS) est instancié depuis des gabarits puis validé à blanc (AST, sqlglot) ; sortie = **proposition** dans `propositions/<sujet>/` + `RAPPORT.md`, appliquée par un humain (`make construire-appliquer` : branche `agent/<sujet>`, prefect deploy, ingestion, dbt build, Superset) ; `/construire` dans Chainlit ; jeu d'évaluation 3 sources (`make construire-evaluer`) ; [ADR 0019](adr/0019-agents-de-construction.md) ; `make demo-construire` | ✅ |
 | J10 — Assistant augmenté : impact et incident | Trois serveurs MCP de lecture supplémentaires : **catalogue** (Marquez + OpenMetadata : recherche, lignage amont/aval, propriétaires, glossaire), **observabilité** (Prometheus, Alertmanager, Loki : alertes actives, métrique PromQL, logs d'un service), **accès** (Keycloak lecture seule : groupes, qui voit quel dashboard) ; deux parcours guidés `demo-impact` (« si je change cette colonne, qui casse ? ») et `demo-incident` enrichi (cause racine métriques + logs) ; l'agent ingestion de J9 consulte le catalogue avant de créer une source ; [ADR 0020](adr/0020-assistant-augmente.md) ; `make demo-impact` | ✅ (voir écarts dans le détail) |
-| J11 — Atelier d'exploration | JupyterLab en profil `atelier` derrière oauth2-proxy (groupe `administrateurs`) : DuckDB sur la zone brute S3, Polars, SQLAlchemy vers `analytic`, client Ollama ; dossier `notebooks/` versionné avec sorties nettoyées (`nbstripout`) ; trois notebooks de référence (explorer une source avant le contrat, lire la zone brute, tester un prompt RAG) ; règle « le notebook est un brouillon, jamais un pipeline » ; ADR 0021 (voir détail ci-dessous) | à faire |
+| J11 — Atelier d'exploration | JupyterLab en profil `atelier` derrière oauth2-proxy (groupe `administrateurs`) : DuckDB sur la zone brute S3, Polars, SQLAlchemy vers `analytic`, client Ollama ; dossier `notebooks/` versionné avec sorties nettoyées (`nbstripout`) ; trois notebooks de référence (explorer une source avant le contrat, lire la zone brute, tester un prompt RAG) ; règle « le notebook est un brouillon, jamais un pipeline » ; [ADR 0021](adr/0021-atelier-exploration.md) ; `make atelier` | ✅ (voir écarts dans le détail) |
 | J12 — Déploiement 3 VM | Même code, deuxième cible : trois VM VirtualBox créées par Vagrant et configurées par Ansible (voir détail ci-dessous) ; Redpanda en cluster 3 nœuds ; exemple Terraform Proxmox non testé ; ADR 0022 ; `make vm-up`, `make vm-detruire` | à faire |
 
 ## Détail du jalon J9 — Agents de construction
@@ -162,6 +162,16 @@ sert à répondre vite à « à quoi ressemble cette donnée ? », à préparer 
 
 Profil `core` démarré ; `ia` pour le troisième notebook ; ≈ 1 Go de RAM et 1,5 Go de disque
 pour l'image.
+
+### Écarts constatés à la livraison
+
+- Étape 6 : `nbstripout` est activé par un **filtre git** (`.gitattributes` + `make atelier-hook`)
+  et non par `.pre-commit-config.yaml` : le dépôt n'utilise pas `pre-commit`.
+- Étape 2 : le rôle `atelier` reçoit aussi `USAGE` sur `rls` et `rag` (carnets 02 et 03).
+- Étape 4 : `read_blob` seul suffit pour inventorier les Parquet (pas de jointure DuckDB).
+- Les trois carnets sont exécutés en CI via `make atelier-executer` (dans le conteneur) ; le
+  carnet 03 s'arrête proprement si Ollama ou `rag.documents` est absent.
+- Ruff vérifie aussi les `.ipynb` : les carnets suivent les mêmes règles que le code.
 
 ## Détail du jalon J12 — Déploiement 3 VM
 

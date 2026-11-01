@@ -45,3 +45,7 @@ assistant/.files/
 propositions/*
 !propositions/.gitkeep
 evaluation/resultats.json
+
+# Atelier JupyterLab (ADR 0021) : brouillons et état local du noyau
+notebooks/brouillons/
+notebooks/.ipynb_checkpoints/

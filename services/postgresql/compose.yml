@@ -30,6 +30,7 @@ services:
       PG_MDP_ASSISTANT: ${PG_MDP_ASSISTANT}
       PG_MDP_OPENMETADATA: ${PG_MDP_OPENMETADATA}
       PG_MDP_CATALOGUE: ${PG_MDP_CATALOGUE}
+      PG_MDP_ATELIER: ${PG_MDP_ATELIER}
     command:
       - postgres
       - -c
