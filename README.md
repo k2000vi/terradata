@@ -43,6 +43,9 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard (SSO) |
 | PostgreSQL | `127.0.0.1:5432` | Base analytique et métadonnées |
 | API S3 | http://s3.terradata.localhost (ou `127.0.0.1:9000`) | Zone brute, pour `aws s3`, DuckDB, Polars — API signée, pas de page web (403 attendu dans un navigateur) |
+| Redpanda Console | http://redpanda.terradata.localhost | Topics, consommateurs, ACL du bus d'événements (profil `streaming`, SSO) |
+| Debezium | http://debezium.terradata.localhost/connectors | API Kafka Connect : état des connecteurs CDC (profil `streaming`, SSO) |
+| Marquez | http://lineage.terradata.localhost | Lineage OpenLineage des runs dbt (profil `gouvernance`, SSO) |
 | Grafana | http://grafana.terradata.localhost | Métriques et logs (profil `observabilite`, OIDC) |
 | Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
 | Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
