@@ -76,6 +76,36 @@ d'étapes ni d'authentification OIDC intégrée) ; LibreChat (Node/Mongo, trop l
 
 ## Raisons
 
+### Pourquoi pas les serveurs MCP des éditeurs ?
+
+| Service | MCP existant | Ce qui bloque pour terradata |
+|---|---|---|
+| dbt | `dbt-mcp` (dbt Labs) | Pensé pour dbt Cloud (Semantic Layer, Discovery API). Le mode dbt Core exécute `dbt run/build/test` **en écriture** via la CLI : il faut dbt, `profiles.yml` et les identifiants dans le conteneur MCP. Pas de notion de lecture seule. |
+| Prefect | aucun officiel ; projets communautaires | Maintenance variable, outils très larges (pause, annulation, suppression de déploiements…), aucune liste blanche. |
+| Superset | aucun officiel ; projets communautaires | Exposent souvent `execute_sql` via SQL Lab avec le compte configuré : contourne la RLS, écriture possible si le compte le permet. |
+| PostgreSQL | `server-postgres` (Anthropic, **archivé**), Postgres MCP Pro, Supabase… | Génériques (toutes bases, tous schémas), runtime Node ou dépendances lourdes ; la lecture seule dépend d'eux, pas de nous. |
+
+Ce que les serveurs maison apportent :
+
+1. **Surface maîtrisée** : 13 outils lecture seule + 1 action sur liste blanche. Avec les
+   MCP tiers il faudrait *retirer* des outils dangereux au lieu d'*ajouter* le nécessaire ;
+   un modèle 4b face à 40 outils génériques choisit mal.
+2. **Défense en profondeur SQL** (rôle dédié + transaction read only + filtre `SELECT`
+   unique + `statement_timeout`) : aucun MCP Postgres tiers ne fournit les quatre.
+3. **Un seul conteneur, une seule image Python** au lieu de quatre runtimes, sur un poste
+   16 Go.
+4. **Outils taillés pour un petit modèle** : descriptions courtes, résultats résumés
+   (`dernier_build` renvoie des compteurs par statut, pas 62 nœuds bruts), liens vers les
+   UI. Les MCP génériques renvoient du JSON brut qui sature un contexte de 8 k jetons.
+5. **Sémantique métier** : `lancable_par_assistant`, lien dbt docs, URL du run Prefect.
+6. **Testabilité** : fonctions pures testées par pytest, sans Docker.
+
+Coût assumé : ~600 lignes à maintenir et pas de bénéfice des évolutions des MCP officiels.
+Le protocole étant standard, remplacer `/dbt` par `dbt-mcp` le jour où il gère dbt Core en
+lecture seule se résume à changer un `Mount` dans `serveur.py`.
+
+### Comparaison des approches
+
 | Option | Couplage | Contrôle des actions | Poids | Testabilité |
 |---|---|---|---|---|
 | Appels directs aux API depuis le chatbot | fort (code du chatbot lié à chaque API) | à réinventer | léger | moyenne |
