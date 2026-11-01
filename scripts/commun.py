@@ -85,11 +85,7 @@ def services_web(env: dict[str, str], profils: tuple[str, ...] = ("core",)) -> l
         ServiceWeb("Ollama (API modèles)", "ollama", "/api/tags", sso, profil="ia"),
         ServiceWeb("Assistant IA (Chainlit)", "assistant", "/", sso, profil="ia"),
         ServiceWeb(
-            "OpenMetadata (catalogue)",
-            "catalogue",
-            "/api/v1/system/version",
-            f"{sso} puis admin / {env.get('OPENMETADATA_ADMIN_MDP', '(voir .env)')}",
-            profil="catalogue",
+            "OpenMetadata (catalogue)", "catalogue", "/api/v1/system/version", sso, profil="catalogue"
         ),
     ]
     return [service for service in tous if service.profil in profils]

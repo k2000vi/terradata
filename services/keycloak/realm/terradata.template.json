@@ -214,6 +214,42 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "openmetadata",
+      "name": "OpenMetadata",
+      "description": "Catalogue de données (ADR 0018) : OIDC natif, flux code confidentiel. Le mot de passe (direct access grant) sert uniquement au conteneur d'ingestion pour obtenir un jeton admin sans navigateur.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_OPENMETADATA_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://catalogue.${DOMAINE}${SUFFIXE_PORT}",
+      "baseUrl": "/",
+      "redirectUris": ["http://catalogue.${DOMAINE}${SUFFIXE_PORT}/callback"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "groupes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
     }
   ]
 }

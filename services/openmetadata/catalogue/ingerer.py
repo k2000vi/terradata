@@ -6,9 +6,9 @@ Aucun Airflow : les deux workflows sont lancés directement en Python.
 
 Étapes :
 1. attendre que le serveur réponde ;
-2. sécuriser le compte `admin` (remplacer le mot de passe par défaut par celui du `.env`) ;
+2. obtenir un jeton administrateur auprès de Keycloak (compte `admin` du realm) ;
 3. récupérer le jeton du compte technique `ingestion-bot` ;
-4. cataloguer la base `analytic` (schémas brut, staging, marts) ;
+4. cataloguer la base `analytic` (schémas brut, staging, marts, rls) ;
 5. importer manifest/catalog/run_results dbt : descriptions, tests, lineage modèle → modèle ;
 6. afficher un résumé (tables, descriptions, lineage).
 
@@ -18,7 +18,6 @@ Exemple (depuis la racine du dépôt) :
 
 from __future__ import annotations
 
-import base64
 import os
 import sys
 import time
@@ -27,10 +26,12 @@ from pathlib import Path
 import requests
 
 URL_API = os.environ.get("OPENMETADATA_URL", "http://openmetadata:8585/api")
-MDP_ADMIN = os.environ["OPENMETADATA_ADMIN_MDP"]
-MDP_PAR_DEFAUT = "admin"
-# OpenMetadata crée le compte admin avec l'email admin@<AUTHORIZER_PRINCIPAL_DOMAIN>.
-EMAIL_ADMIN = f"admin@{os.environ.get('DOMAINE', 'terradata.localhost')}"
+URL_JETON_KEYCLOAK = (
+    os.environ.get("KEYCLOAK_URL", "http://auth.terradata.localhost")
+    + "/realms/terradata/protocol/openid-connect/token"
+)
+SECRET_CLIENT_KEYCLOAK = os.environ["KEYCLOAK_OPENMETADATA_SECRET"]
+MDP_ADMIN_KEYCLOAK = os.environ["KEYCLOAK_DEMO_MDP"]
 NOM_SERVICE = "postgresql-terradata"
 BASE_CATALOGUEE = "analytic"
 SCHEMAS = [
@@ -58,62 +59,39 @@ def attendre_serveur(tentatives: int = 40, pause: float = 5.0) -> None:
     raise RuntimeError(f"Le serveur OpenMetadata ne répond pas sur {URL_API} : profil catalogue démarré ?")
 
 
-def se_connecter(mot_de_passe: str) -> str | None:
-    """Tente une connexion `admin` et retourne le jeton d'accès, ou None si refusée."""
-    corps = {"email": EMAIL_ADMIN, "password": base64.b64encode(mot_de_passe.encode()).decode()}
-    reponse = requests.post(f"{URL_API}/v1/users/login", json=corps, timeout=DELAI_HTTP)
-    # 400 ou 401 selon la version : les deux signifient « identifiants refusés ».
-    if reponse.status_code in (400, 401, 403):
-        return None
-    reponse.raise_for_status()
-    return reponse.json()["accessToken"]
+def jeton_admin_keycloak() -> str:
+    """Obtient un jeton d'accès pour le compte `admin` du realm Keycloak.
 
-
-def securiser_admin() -> str:
-    """Connecte `admin` avec le mot de passe du `.env`, en remplaçant celui par défaut si besoin.
-
-    OpenMetadata crée `admin` / `admin` au premier démarrage : on le remplace
-    immédiatement par `OPENMETADATA_ADMIN_MDP`, puis on se reconnecte.
+    OpenMetadata accepte les jetons signés par Keycloak (AUTHENTICATION_PUBLIC_KEYS) :
+    le compte `admin` du realm est reconnu comme administrateur (AUTHORIZER_ADMIN_PRINCIPALS).
+    Le flux « mot de passe » (direct access grant) est activé sur le seul client
+    `openmetadata`, pour ce conteneur sans navigateur.
 
     Returns:
-        Jeton d'accès de l'administrateur.
+        Jeton d'accès (JWT) à présenter en `Authorization: Bearer`.
 
     Raises:
-        RuntimeError: si aucun des deux mots de passe n'est accepté.
+        RuntimeError: si Keycloak refuse les identifiants ou le client.
     """
-    jeton = se_connecter(MDP_ADMIN)
-    if jeton:
-        print(">> Compte admin : mot de passe du .env déjà en place.")
-        return jeton
-
-    jeton_defaut = se_connecter(MDP_PAR_DEFAUT)
-    if not jeton_defaut:
-        raise RuntimeError(
-            "Connexion admin refusée avec le mot de passe du .env ET le mot de passe par défaut : "
-            "OPENMETADATA_ADMIN_MDP a-t-il changé après le premier démarrage ?"
-        )
     corps = {
+        "grant_type": "password",
+        "client_id": "openmetadata",
+        "client_secret": SECRET_CLIENT_KEYCLOAK,
         "username": "admin",
-        "oldPassword": MDP_PAR_DEFAUT,
-        "newPassword": MDP_ADMIN,
-        "confirmPassword": MDP_ADMIN,
-        "requestType": "SELF",
+        "password": MDP_ADMIN_KEYCLOAK,
+        "scope": "openid email profile",
     }
-    reponse = requests.put(
-        f"{URL_API}/v1/users/changePassword",
-        json=corps,
-        headers={"Authorization": f"Bearer {jeton_defaut}"},
-        timeout=DELAI_HTTP,
-    )
+    try:
+        reponse = requests.post(URL_JETON_KEYCLOAK, data=corps, timeout=DELAI_HTTP)
+    except requests.RequestException as erreur:
+        raise RuntimeError(f"Keycloak injoignable sur {URL_JETON_KEYCLOAK} : {erreur}") from erreur
     if not reponse.ok:
         raise RuntimeError(
-            f"Changement du mot de passe admin refusé ({reponse.status_code}) : {reponse.text}"
+            f"Keycloak refuse le jeton admin ({reponse.status_code}) : {reponse.text[:200]}. "
+            "KEYCLOAK_DEMO_MDP ou KEYCLOAK_OPENMETADATA_SECRET ont-ils changé après l'import du realm ?"
         )
-    print(">> Compte admin : mot de passe par défaut remplacé par celui du .env.")
-    jeton = se_connecter(MDP_ADMIN)
-    if not jeton:
-        raise RuntimeError("Reconnexion admin impossible après le changement de mot de passe.")
-    return jeton
+    print(">> Jeton administrateur obtenu auprès de Keycloak (compte admin du realm).")
+    return reponse.json()["access_token"]
 
 
 def jeton_ingestion_bot(jeton_admin: str) -> str:
@@ -271,7 +249,7 @@ def principal() -> int:
     try:
         attendre_serveur()
         verifier_artefacts_dbt()
-        jeton_admin = securiser_admin()
+        jeton_admin = jeton_admin_keycloak()
         jeton_bot = jeton_ingestion_bot(jeton_admin)
         executer_workflow("PostgreSQL (métadonnées)", workflow_postgresql(jeton_bot))
         executer_workflow("dbt (descriptions, tests, lineage)", workflow_dbt(jeton_bot))

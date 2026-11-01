@@ -4,7 +4,8 @@
 # - openmetadata-migrate    : applique les migrations dans la base `openmetadata`
 #                             de l'instance PostgreSQL partagée, puis s'arrête.
 # - openmetadata            : serveur (API + interface), publié sur
-#                             catalogue.<domaine> derrière le SSO oauth2-proxy.
+#                             catalogue.<domaine> ; connexion OIDC Keycloak native
+#                             (client `openmetadata`), pas d'oauth2-proxy devant.
 # - openmetadata-ingestion  : conteneur one-shot (`docker compose run`) qui
 #                             catalogue PostgreSQL puis importe les artefacts dbt
 #                             (descriptions, tests, lineage). Pas d'Airflow.
@@ -36,13 +37,32 @@ x-openmetadata-commun: &openmetadata-commun
     ELASTICSEARCH_PORT: "9200"
     ELASTICSEARCH_SCHEME: http
     ELASTICSEARCH_INDEX_MAPPING_LANG: EN
-    # Authentification « basic » (admin local) : l'accès web est déjà protégé par
-    # Keycloak via oauth2-proxy (outil technique, ADR 0008). Pas d'auto-inscription.
-    AUTHENTICATION_PROVIDER: basic
-    AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
+    # Authentification OIDC native sur Keycloak (ADR 0008/0018) : flux « code »
+    # confidentiel, l'échange de jetons se fait côté serveur via l'alias réseau
+    # auth.<domaine> (même émetteur que dans le navigateur). Les comptes Keycloak
+    # sont créés dans OpenMetadata à la première connexion (self-signup) ;
+    # `admin` (AUTHORIZER_ADMIN_PRINCIPALS) est administrateur, les autres lecteurs.
+    AUTHENTICATION_PROVIDER: custom-oidc
+    CUSTOM_OIDC_AUTHENTICATION_PROVIDER_NAME: Keycloak
+    AUTHENTICATION_CLIENT_TYPE: confidential
+    AUTHENTICATION_CLIENT_ID: openmetadata
+    AUTHENTICATION_AUTHORITY: http://auth.${DOMAINE}${SUFFIXE_PORT:-}/realms/terradata
+    AUTHENTICATION_CALLBACK_URL: http://catalogue.${DOMAINE}${SUFFIXE_PORT:-}/callback
+    # Clés publiques acceptées : celles de Keycloak (jetons des utilisateurs) et celles
+    # d'OpenMetadata lui-même (jetons des bots, dont ingestion-bot).
+    AUTHENTICATION_PUBLIC_KEYS: "[http://auth.${DOMAINE}${SUFFIXE_PORT:-}/realms/terradata/protocol/openid-connect/certs, http://localhost:8585/api/v1/system/config/jwks]"
+    AUTHENTICATION_JWT_PRINCIPAL_CLAIMS: "[preferred_username,email,sub]"
+    AUTHENTICATION_ENABLE_SELF_SIGNUP: "true"
     AUTHORIZER_ADMIN_PRINCIPALS: "[admin]"
     AUTHORIZER_PRINCIPAL_DOMAIN: ${DOMAINE}
-    AUTHENTICATION_PUBLIC_KEYS: "[http://localhost:8585/api/v1/system/config/jwks]"
+    OIDC_CLIENT_ID: openmetadata
+    OIDC_CLIENT_SECRET: ${KEYCLOAK_OPENMETADATA_SECRET}
+    OIDC_TYPE: Keycloak
+    OIDC_DISCOVERY_URI: http://auth.${DOMAINE}${SUFFIXE_PORT:-}/realms/terradata/.well-known/openid-configuration
+    OIDC_CALLBACK: http://catalogue.${DOMAINE}${SUFFIXE_PORT:-}/callback
+    OIDC_SERVER_URL: http://catalogue.${DOMAINE}${SUFFIXE_PORT:-}
+    # Pas d'écran de consentement Keycloak (les clients du realm n'en exigent pas).
+    OIDC_PROMPT_TYPE: ""
     # Pas d'Airflow : l'ingestion est lancée par le conteneur openmetadata-ingestion.
     PIPELINE_SERVICE_CLIENT_ENABLED: "false"
     # Collecte Prometheus sur le port d'administration (/prometheus).
@@ -109,7 +129,6 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.openmetadata.rule: Host(`catalogue.${DOMAINE}`)
-      traefik.http.routers.openmetadata.middlewares: sso@docker
       traefik.http.services.openmetadata.loadbalancer.server.port: "8585"
     healthcheck:
       # Port d'administration Dropwizard : /healthcheck agrège base et verrous.
@@ -136,7 +155,11 @@ services:
       TZ: ${TZ}
       PYTHONUNBUFFERED: "1"
       OPENMETADATA_URL: http://openmetadata:8585/api
-      OPENMETADATA_ADMIN_MDP: ${OPENMETADATA_ADMIN_MDP}
+      # Jeton administrateur obtenu auprès de Keycloak (compte `admin` du realm,
+      # client `openmetadata`) : aucun mot de passe propre à OpenMetadata.
+      KEYCLOAK_URL: http://auth.${DOMAINE}${SUFFIXE_PORT:-}
+      KEYCLOAK_OPENMETADATA_SECRET: ${KEYCLOAK_OPENMETADATA_SECRET}
+      KEYCLOAK_DEMO_MDP: ${KEYCLOAK_DEMO_MDP}
       DOMAINE: ${DOMAINE}
       # Rôle PostgreSQL en lecture seule dédié au catalogue (ADR 0013).
       CATALOGUE_PG_MDP: ${PG_MDP_CATALOGUE}

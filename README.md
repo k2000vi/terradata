@@ -47,7 +47,7 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
 | Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
 | Assistant IA | http://assistant.terradata.localhost | Chat avec la plateforme via MCP (profil `ia`, OIDC) |
-| OpenMetadata | http://catalogue.terradata.localhost | Catalogue de données : recherche, descriptions dbt, tests, lineage (profil `catalogue`, SSO) |
+| OpenMetadata | http://catalogue.terradata.localhost | Catalogue de données : recherche, descriptions dbt, tests, lineage (profil `catalogue`, OIDC) |
 
 Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
 affiche les comptes et ce que chacun peut voir.
@@ -180,7 +180,8 @@ make demo-catalogue   # + ≈ 3,5 Go de RAM : OpenMetadata + OpenSearch ; à lan
 
 Pour les utilisateurs non développeurs : recherche plein texte, descriptions et tags
 hérités de dbt, résultats des tests de qualité et lineage modèle → modèle, sur
-http://catalogue.terradata.localhost (SSO puis compte `admin` d'OpenMetadata). L'ingestion
+http://catalogue.terradata.localhost (connexion Keycloak native : `admin` est administrateur,
+les comptes `territoires` lecteurs). L'ingestion
 tourne **sans Airflow** : un conteneur one-shot catalogue PostgreSQL (`brut`, `staging`,
 `marts`, `rls`) puis lit les artefacts dbt déjà produits par `make demo-donnees`. Marquez
 reste le lineage d'exécution, OpenMetadata le catalogue
