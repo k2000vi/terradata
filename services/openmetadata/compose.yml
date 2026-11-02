@@ -99,7 +99,9 @@ services:
       timeout: 5s
       retries: 20
       start_period: 60s
-    mem_limit: 1g
+    # Heap 512 Mo + hors-tas Lucene ≈ 940 Mo mesurés : 1 Go déclenchait en permanence
+    # l'alerte ConteneurMemoireProcheLimite (> 90 %).
+    mem_limit: 1280m
     cpus: 1.0
     restart: unless-stopped
     logging:

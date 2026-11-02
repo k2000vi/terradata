@@ -89,11 +89,15 @@ services:
       - --housekeeping_interval=15s
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
-      # Désactive les métriques coûteuses et inutiles ici.
-      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
+      # Désactive les métriques coûteuses et inutiles ici (disk/diskIO : aucun
+      # dashboard ne les lit et leur calcul pèse le plus en mémoire).
+      - --disable_metrics=advtcp,cpu_topology,cpuset,disk,diskIO,hugetlb,memory_numa,percpu,perf_event,process,referenced_memory,resctrl,sched,tcp,udp
     volumes:
       - /:/rootfs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Docker Desktop (et tout démon en stockage d'images containerd) : sans ce socket,
+      # la « docker factory » de cAdvisor échoue et aucune métrique conteneur n'est produite.
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker:/var/lib/docker:ro
     networks:
@@ -105,6 +109,7 @@ services:
       retries: 5
       start_period: 20s
     privileged: true
+    # ≈ 20 Mo avec disk/diskIO désactivés (370 Mo avec, pour 31 conteneurs).
     mem_limit: 256m
     cpus: 0.5
     restart: unless-stopped
