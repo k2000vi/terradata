@@ -26,3 +26,5 @@ La numérotation suit le plan du projet ; les numéros manquants sont des ADR à
 | [0019](0019-agents-de-construction.md) | Agents de construction : contrat de données + gabarits, proposition relue par un humain | accepté |
 | [0020](0020-assistant-augmente.md) | Assistant augmenté : serveurs MCP catalogue, observabilité et accès en lecture seule | accepté |
 | [0021](0021-atelier-exploration.md) | Atelier d'exploration : JupyterLab en brouillon derrière SSO, rôle lecture seule, jamais en pipeline | accepté |
+| 0022 | Déploiement sur trois VM | à rédiger |
+| [0023](0023-rgpd-droits-des-personnes.md) | RGPD : droits d'accès et d'effacement par registre dbt, clé pivot et pseudonymisation — pas de base graphe | proposé |
