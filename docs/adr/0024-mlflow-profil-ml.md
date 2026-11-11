@@ -97,6 +97,14 @@ automate externe ne promeut.
   répond (service `mlflow-terradata`, une seule URL : le serveur fait registre et proxy
   d'artefacts). Les modèles apparaissent à côté des tables, avec algorithme et
   hyperparamètres ; un modèle supprimé du registre est marqué supprimé au passage suivant.
+- Grafana (profil `observabilite`) porte
+  le tableau de bord « Prévisions de débit (ML) », provisionné comme les autres, qui lit
+  **uniquement `marts.prevision_debit_journalier`** avec le rôle `grafana` : prévisions
+  produites et confrontées, MAE glissante sur 30 jours, biais et MAE par horizon, prévu contre
+  observé par station, version en production. La dérive se mesure donc dans le mart testé par
+  dbt, pas dans MLflow : MLflow garde la MAE **au moment de l'entraînement**, Grafana montre la
+  MAE **réelle, après coup**. Aucun exporteur Prometheus dédié : une table lue à la demande
+  suffit pour des prévisions quotidiennes.
 - L'assistant ([ADR 0020](0020-assistant-augmente.md)) reçoit, plus tard, un serveur MCP
   MLflow **en lecture seule** : lister les modèles, versions, scores, comparer deux runs. Ni
   entraînement ni promotion depuis le LLM.
@@ -126,5 +134,6 @@ automate externe ne promeut.
   précédents).
 - Étape 1 : le service et ses règles. Étape 2 : flows `entrainer-debit` / `predire-debit`,
   bibliothèques ML dans les images du worker et de JupyterLab, chaîne dbt des prévisions,
-  lineage Marquez. Étape 3 : connecteur MLflow d'OpenMetadata. Restent (feuille de route) :
-  métriques de dérive dans Grafana, serveur MCP MLflow en lecture seule.
+  lineage Marquez. Étape 3 : connecteur MLflow d'OpenMetadata. Étape 4 : tableau de bord
+  Grafana des prévisions (dérive). Reste (feuille de route) : serveur MCP MLflow en lecture
+  seule.

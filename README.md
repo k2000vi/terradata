@@ -273,8 +273,11 @@ make demo-observabilite   # + ≈ 1 Go de RAM : Prometheus, Alertmanager, ntfy, 
 - **Alloy** lit les logs de tous les conteneurs du projet via le démon Docker, les étiquette
   par service, **masque les secrets** et les envoie à **Loki** (rétention 7 jours).
 - **Grafana** s'ouvre avec le compte Keycloak (groupe `administrateurs` → rôle Admin, les
-  autres → Viewer) et provisionne quatre tableaux de bord : plateforme, PostgreSQL,
-  Prefect & dbt (lus directement dans la base Prefect et les `marts`), logs.
+  autres → Viewer) et provisionne cinq tableaux de bord : plateforme, PostgreSQL,
+  Prefect & dbt (lus directement dans la base Prefect et les `marts`), logs, et
+  **Prévisions de débit (ML)** : MAE glissante, biais par horizon, prévu contre observé par
+  station, version du modèle en production (lu dans `marts.prevision_debit_journalier`,
+  vide tant que le profil `ml` n'a pas produit de prévision).
 
 ```
 Cibles Prometheus : 11/11 disponibles
@@ -437,6 +440,12 @@ make dbt                                                                        
 Le second flow refuse de tourner tant qu'aucune version ne porte l'alias `production` : pas de
 prévision sans modèle validé. Dans MLflow, chaque entraînement garde ses paramètres, sa MAE en
 m³/s contre la persistance et la raison de la promotion (tag `raison_promotion`).
+
+La qualité **après coup** se lit dans Grafana (profil `observabilite`, tableau de bord
+« Prévisions de débit (ML) ») : dès qu'une observation arrive pour une date prévue, le mart
+calcule l'écart, et le tableau de bord affiche la MAE glissante sur 30 jours et le biais par
+horizon. Une MAE qui remonte durablement au-dessus de celle de l'entraînement signale une dérive :
+on relance `entrainer-debit`, qui ne promeut que s'il fait mieux.
 
 ## Architecture
 

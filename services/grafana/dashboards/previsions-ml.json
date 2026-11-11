@@ -1,0 +1,519 @@
+{
+  "uid": "terradata-previsions-ml",
+  "title": "terradata ? Pr?visions de d?bit (ML)",
+  "description": "Qualit? et d?rive du mod?le prevision-debit (MLflow) : MAE glissante, biais par horizon, pr?vu vs observ? par station.",
+  "tags": [
+    "terradata",
+    "ml"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5m",
+  "time": {
+    "from": "now-90d",
+    "to": "now+7d"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "station",
+        "label": "Station",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "pg-analytic"
+        },
+        "query": "SELECT code_station AS __value, coalesce(libelle_station || ' (' || nom_commune || ')', code_station) AS __text FROM marts.prevision_debit_journalier GROUP BY 1, 2 ORDER BY 2",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 1
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "MLflow",
+      "type": "link",
+      "url": "http://mlflow.terradata.localhost",
+      "targetBlank": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Synth?se",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "title": "Pr?visions produites",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"pr?visions\" FROM marts.prevision_debit_journalier\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Pr?visions confront?es ? l'observ?",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT count(debit_observe_m3s) AS \"confront?es\" FROM marts.prevision_debit_journalier\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 4,
+      "title": "MAE glissante 30 j (m?/s)",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT round(avg(abs(ecart_m3s))::numeric, 3) AS \"MAE\"\nFROM marts.prevision_debit_journalier\nWHERE debit_observe_m3s IS NOT NULL\n  AND date_prevision >= current_date - interval '30 days'\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "m?/s",
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Version du mod?le en production",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT version_modele AS \"version\"\nFROM marts.prevision_debit_journalier\nORDER BY calcule_le DESC, date_prevision DESC\nLIMIT 1\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Qualit? et d?rive",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "title": "Erreur absolue moyenne par jour de pr?vision (toutes stations)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT date_prevision::timestamp AS \"time\",\n       round(avg(abs(ecart_m3s))::numeric, 3) AS \"MAE (m?/s)\"\nFROM marts.prevision_debit_journalier\nWHERE debit_observe_m3s IS NOT NULL\n  AND date_prevision >= $__timeFrom()::date AND date_prevision <= $__timeTo()::date\nGROUP BY 1\nORDER BY 1\n",
+          "format": "time_series",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m?/s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Une MAE qui monte durablement signale une d?rive : relancer `entrainer-debit`."
+    },
+    {
+      "id": 8,
+      "title": "Biais moyen par horizon (pr?vu ? observ?)",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT 'J+' || horizon_jours AS \"horizon\",\n       round(avg(ecart_m3s)::numeric, 3) AS \"biais (m?/s)\",\n       round(avg(abs(ecart_m3s))::numeric, 3) AS \"MAE (m?/s)\"\nFROM marts.prevision_debit_journalier\nWHERE debit_observe_m3s IS NOT NULL\n  AND code_station IN ($station)\nGROUP BY horizon_jours\nORDER BY horizon_jours\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m?/s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "auto",
+        "showValue": "auto",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "description": "Biais positif = le mod?le surestime le d?bit ; n?gatif = il sous-estime."
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "Pr?vu vs observ? par station",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "title": "D?bit pr?vu et observ? ? $station",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 9
+      },
+      "repeat": "station",
+      "repeatDirection": "v",
+      "maxPerRow": 1,
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT date_prevision::timestamp AS \"time\",\n       'pr?vu J+' || horizon_jours AS metric,\n       debit_prevu_m3s AS valeur\nFROM marts.prevision_debit_journalier\nWHERE code_station = '$station'\n  AND date_prevision >= $__timeFrom()::date AND date_prevision <= $__timeTo()::date\nORDER BY 1\n",
+          "format": "time_series",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT DISTINCT date_prevision::timestamp AS \"time\",\n       'observ?' AS metric,\n       debit_observe_m3s AS valeur\nFROM marts.prevision_debit_journalier\nWHERE code_station = '$station'\n  AND debit_observe_m3s IS NOT NULL\n  AND date_prevision >= $__timeFrom()::date AND date_prevision <= $__timeTo()::date\nORDER BY 1\n",
+          "format": "time_series",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m?/s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "observ?"
+            },
+            "properties": [
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "D?tail",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "title": "Derni?res pr?visions",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pg-analytic"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pg-analytic"
+          },
+          "rawQuery": true,
+          "rawSql": "SELECT libelle_station AS \"station\", nom_commune AS \"commune\",\n       date_observation AS \"observ? le\", date_prevision AS \"pr?vu pour\",\n       horizon_jours AS \"horizon (j)\",\n       round(debit_prevu_m3s::numeric, 3) AS \"pr?vu (m?/s)\",\n       round(debit_observe_m3s::numeric, 3) AS \"observ? (m?/s)\",\n       round(ecart_m3s::numeric, 3) AS \"?cart (m?/s)\",\n       version_modele AS \"version\", calcule_le AS \"calcul? le\"\nFROM marts.prevision_debit_journalier\nWHERE code_station IN ($station)\nORDER BY calcule_le DESC, date_prevision DESC\nLIMIT 200\n",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      }
+    }
+  ]
+}
