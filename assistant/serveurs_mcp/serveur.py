@@ -1,4 +1,4 @@
-"""Point d'entrée ASGI : les huit serveurs MCP montés sous un même port.
+"""Point d'entrée ASGI : les neuf serveurs MCP montés sous un même port.
 
     http://mcp:8000/sante          -> état et liste des serveurs
     http://mcp:8000/postgresql/    -> outils SQL en lecture seule
@@ -8,6 +8,7 @@
     http://mcp:8000/catalogue/     -> recherche, fiches et lignage (OpenMetadata, Marquez)
     http://mcp:8000/observabilite/ -> alertes, cibles, métriques et logs
     http://mcp:8000/acces/         -> groupes Keycloak et visibilité des tableaux de bord
+    http://mcp:8000/modeles/       -> registre MLflow, versions et scores (lecture seule)
     http://mcp:8000/construction/  -> agents de construction (écriture confinée à propositions/)
 
 Chaque serveur FastMCP possède son gestionnaire de sessions, qui doit tourner
@@ -28,6 +29,7 @@ from assistant.serveurs_mcp import (
     catalogue,
     construction,
     dbt,
+    modeles,
     observabilite,
     postgresql,
     prefect,
@@ -42,6 +44,7 @@ SERVEURS: dict[str, FastMCP] = {
     "catalogue": catalogue.serveur,
     "observabilite": observabilite.serveur,
     "acces": acces.serveur,
+    "modeles": modeles.serveur,
     "construction": construction.serveur,
 }
 

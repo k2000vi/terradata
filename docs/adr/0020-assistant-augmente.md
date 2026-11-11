@@ -64,7 +64,8 @@ connaît un dataset du même nom. L'avertissement remonte dans le rapport de pro
 ## Conséquences
 
 - 8 serveurs MCP (`/sante`), 7 visibles de l'assistant (`construction` reste réservé à
-  `/construire`).
+  `/construire`). Depuis l'[ADR 0024](0024-mlflow-profil-ml.md), un neuvième serveur `modeles`
+  (registre MLflow, lecture seule) suit le même patron et porte le total visible à 8.
 - Nouvelle variable `KEYCLOAK_ASSISTANT_LECTURE_SECRET` (générée par `make secrets`) ; sur
   un environnement existant, le realm n'étant pas réimporté, créer le client à la main
   (console Keycloak) ou réinitialiser le volume `terradata-keycloak-donnees`.

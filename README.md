@@ -358,6 +358,13 @@ ils servent de référence pour juger la réponse du modèle à la même questio
 Les agents de construction en profitent : `inspecter_source` signale une table ou un dataset
 déjà existant. [ADR 0020](docs/adr/0020-assistant-augmente.md).
 
+Un quatrième serveur de lecture, `modeles`, s'ajoute avec le profil `ml` : registre MLflow
+(`lister_modeles`, `decrire_modele` avec alias, scores et raison de promotion de chaque version,
+`detail_entrainement`, `comparer_versions` avec l'écart de chaque métrique et les paramètres qui
+diffèrent, `derniers_entrainements`). « Quel modèle est en production et pourquoi ? » se répond
+sans ouvrir MLflow ; entraîner ou promouvoir reste réservé aux flows Prefect
+([ADR 0024](docs/adr/0024-mlflow-profil-ml.md)).
+
 ## Construire un pipeline en une phrase : agents de construction (profil `ia`)
 
 ```bash
@@ -476,10 +483,10 @@ on relance `entrainer-debit`, qui ne promeut que s'il fait mieux.
   │ Prometheus → Alertmanager → ntfy (+ Prefect) │ │ flows/ia : RAG sur docs/ (pgvector), │
   │ Grafana (SSO) : métriques + logs + alertes   │ │ diagnostic d'incident Prefect         │
   └──────────────────────────────────────────┘     │ assistant.* : Chainlit (OIDC) ──► mcp │
-  │   8 serveurs MCP : postgresql · dbt · │
+  │   9 serveurs MCP : postgresql · dbt · │
   │   prefect · superset · catalogue ·    │
-  │   observabilite · acces · construction│
-  │   (38 outils) → propositions/<sujet>/ │
+  │   observabilite · acces · modeles ·   │
+  │   construction (43 outils)            │
   └──────────────────────────────────────┘
 
   Atelier (profil atelier) : JupyterLab (SSO) ── rôle `atelier` lecture seule ──► analytic · S3 (DuckDB) · Ollama

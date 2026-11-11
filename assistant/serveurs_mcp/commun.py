@@ -93,6 +93,34 @@ async def lire_json(
     return reponse.json() if reponse.content else {}
 
 
+async def envoyer_json(
+    service: str,
+    url: str,
+    corps: dict,
+    entetes: dict | None = None,
+    delai_s: float = 20.0,
+) -> object:
+    """Fait un `POST` JSON vers une API interne (recherches qui n'acceptent pas `GET`).
+
+    Même politique d'erreurs que `lire_json` ; réservé aux appels sans effet de bord.
+
+    Raises:
+        ToolError: si le service est injoignable ou répond une erreur HTTP.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=delai_s) as client:
+            reponse = await client.post(url, json=corps, headers=entetes)
+    except httpx.HTTPError as erreur:
+        raise ToolError(
+            f"{service} injoignable ({url}) : {erreur}. Le profil correspondant est-il démarré ?"
+        ) from None
+    if reponse.status_code >= 400:
+        raise ToolError(
+            f"{service} a répondu {reponse.status_code} sur {url} : {tronquer(reponse.text, 200)}"
+        )
+    return reponse.json() if reponse.content else {}
+
+
 def url_keycloak() -> str:
     """URL interne de Keycloak (`KEYCLOAK_URL`, défaut http://keycloak:8080)."""
     return os.environ.get("KEYCLOAK_URL", "http://keycloak:8080").rstrip("/")

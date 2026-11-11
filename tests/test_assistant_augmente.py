@@ -4,7 +4,7 @@ import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 
 from assistant import impact
-from assistant.serveurs_mcp import acces, catalogue, observabilite
+from assistant.serveurs_mcp import acces, catalogue, modeles, observabilite
 
 # --- Catalogue -------------------------------------------------------------------
 
@@ -226,3 +226,91 @@ def test_tables_finales_sans_doublon() -> None:
         "tables": [{"nom": "marts.b"}, {"nom": "marts.a"}, {"nom": "marts.b"}],
     }
     assert impact.tables_finales(lignage) == ["marts.dim_commune", "marts.a", "marts.b"]
+
+
+# --- modeles (MLflow) -------------------------------------------------------
+
+RUN_A = {
+    "info": {
+        "run_id": "a" * 32,
+        "experiment_id": "2",
+        "run_name": "entrainement-2026-11-11",
+        "status": "FINISHED",
+        "start_time": 1_794_428_791_280,
+        "end_time": 1_794_428_798_136,
+    },
+    "data": {
+        "metrics": [
+            {"key": "mae_validation_m3s", "value": 0.819676},
+            {"key": "mae_naif_m3s", "value": 0.86467},
+        ],
+        "params": [{"key": "max_iter", "value": "100"}, {"key": "learning_rate", "value": "0.05"}],
+        "tags": [
+            {"key": "mlflow.user", "value": "root"},
+            {"key": "promu", "value": "true"},
+            {"key": "raison_promotion", "value": "premier modèle, meilleur que la persistance"},
+        ],
+    },
+}
+
+
+def test_resumer_run_ecarte_tags_techniques_et_calcule_la_duree() -> None:
+    resume = modeles.resumer_run(RUN_A)
+    assert resume["run_id"] == "a" * 32
+    assert resume["experience_id"] == "2"
+    assert resume["debut"] == "2026-11-11T20:26:31+00:00"
+    assert resume["duree_s"] == 6.9
+    assert resume["metriques"] == {"mae_validation_m3s": 0.8197, "mae_naif_m3s": 0.8647}
+    assert resume["parametres"]["max_iter"] == "100"
+    assert set(resume["tags"]) == {"promu", "raison_promotion"}
+
+
+def test_comparer_resumes_donne_ecart_et_parametres_differents() -> None:
+    a = modeles.resumer_run(RUN_A)
+    b = {
+        "metriques": {"mae_validation_m3s": 0.75, "mae_production_m3s": 0.82},
+        "parametres": {"max_iter": "200", "learning_rate": "0.05"},
+    }
+    comparaison = modeles.comparer_resumes(a, b)
+    assert comparaison["metriques"]["mae_validation_m3s"]["ecart_b_moins_a"] == pytest.approx(-0.0697)
+    assert comparaison["metriques"]["mae_naif_m3s"] == {"a": 0.8647, "b": None, "ecart_b_moins_a": None}
+    assert comparaison["metriques"]["mae_production_m3s"]["a"] is None
+    assert comparaison["parametres_differents"] == {"max_iter": {"a": "100", "b": "200"}}
+
+
+def test_resumer_modele_alias_et_derniere_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOMAINE", "terradata.localhost")
+    monkeypatch.delenv("SUFFIXE_PORT", raising=False)
+    modele = {
+        "name": "prevision-debit",
+        "creation_timestamp": 1_794_428_797_794,
+        "latest_versions": [{"version": "3"}, {"version": "12"}],
+        "aliases": [{"alias": "production", "version": "12"}],
+    }
+    resume = modeles.resumer_modele(modele)
+    assert resume["alias"] == {"production": "12"}
+    assert resume["derniere_version"] == "12"
+    assert resume["url"] == "http://mlflow.terradata.localhost/#/models/prevision-debit"
+
+
+@pytest.mark.parametrize("nom", ["", "prevision debit", "x' OR name='y", "a" * 101])
+def test_valider_nom_refuse(nom: str) -> None:
+    with pytest.raises(ToolError):
+        modeles.valider_nom(nom, "modèle")
+
+
+@pytest.mark.parametrize("version", ["0", "-1", "1.5", "abc"])
+def test_valider_version_refuse(version: str) -> None:
+    with pytest.raises(ToolError):
+        modeles.valider_version(version)
+
+
+def test_valider_version_accepte_entier() -> None:
+    assert modeles.valider_version(" 7 ") == "7"
+    assert modeles.valider_version(3) == "3"
+
+
+def test_valider_run_refuse_identifiant_court() -> None:
+    with pytest.raises(ToolError):
+        modeles.valider_run("abc123")
+    assert modeles.valider_run(" " + "A" * 32) == "a" * 32

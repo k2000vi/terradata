@@ -1,8 +1,8 @@
 # ------------------------------------------------------------------------------
 # Assistant conversationnel MCP (profil ia, ADR 0017)
 #
-# mcp       : cinq serveurs MCP (dbt, Prefect, PostgreSQL lecture seule, Superset,
-#             construction) montés dans une seule application Starlette, transport
+# mcp       : neuf serveurs MCP (dbt, Prefect, PostgreSQL lecture seule, Superset,
+#             catalogue, observabilité, accès, modèles MLflow, construction) montés dans une seule application Starlette, transport
 #             Streamable HTTP. Réseau interne uniquement : tout client MCP du réseau
 #             Docker peut les utiliser (l'assistant, mais aussi un IDE si on l'y connecte).
 #             C'est aussi dans ce conteneur que tourne la CLI des agents de
@@ -67,6 +67,8 @@ services:
       LOKI_URL: http://loki:3100
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_ASSISTANT_LECTURE_SECRET: ${KEYCLOAK_ASSISTANT_LECTURE_SECRET}
+      # Modèles (ADR 0024) : registre MLflow en lecture seule, profil ml optionnel.
+      MLFLOW_URL: http://mlflow:5000
       ASSISTANT_ROLES_GROUPES: ${ASSISTANT_ROLES_GROUPES:-administrateurs=Admin,territoires=Territoire}
     command: ["uvicorn", "assistant.serveurs_mcp.serveur:application", "--host", "0.0.0.0", "--port", "8000"]
     volumes:

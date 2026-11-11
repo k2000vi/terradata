@@ -105,9 +105,12 @@ automate externe ne promeut.
   dbt, pas dans MLflow : MLflow garde la MAE **au moment de l'entraînement**, Grafana montre la
   MAE **réelle, après coup**. Aucun exporteur Prometheus dédié : une table lue à la demande
   suffit pour des prévisions quotidiennes.
-- L'assistant ([ADR 0020](0020-assistant-augmente.md)) reçoit, plus tard, un serveur MCP
-  MLflow **en lecture seule** : lister les modèles, versions, scores, comparer deux runs. Ni
-  entraînement ni promotion depuis le LLM.
+- L'assistant ([ADR 0020](0020-assistant-augmente.md)) dispose du serveur MCP `modeles`,
+  **en lecture seule** sur l'API REST de MLflow : `lister_modeles`, `decrire_modele` (versions,
+  alias, score et raison de promotion), `detail_entrainement`, `comparer_versions` (écart de
+  chaque métrique, paramètres qui diffèrent), `derniers_entrainements`. Ni entraînement ni
+  promotion depuis le LLM : les noms passés dans les filtres MLflow sont validés par expression
+  régulière, et le serveur n'a aucun outil d'écriture.
 
 ## Alternatives écartées
 
@@ -135,5 +138,6 @@ automate externe ne promeut.
 - Étape 1 : le service et ses règles. Étape 2 : flows `entrainer-debit` / `predire-debit`,
   bibliothèques ML dans les images du worker et de JupyterLab, chaîne dbt des prévisions,
   lineage Marquez. Étape 3 : connecteur MLflow d'OpenMetadata. Étape 4 : tableau de bord
-  Grafana des prévisions (dérive). Reste (feuille de route) : serveur MCP MLflow en lecture
-  seule.
+  Grafana des prévisions (dérive). Étape 5 : serveur MCP `modeles` pour l'assistant. La
+  brique est complète ; les évolutions (second domaine, API d'inférence si un besoin temps réel
+  apparaît) passeront par une nouvelle ADR.
