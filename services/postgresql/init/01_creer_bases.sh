@@ -55,6 +55,8 @@ creer_role openmetadata    "$PG_MDP_OPENMETADATA"
 creer_role catalogue       "$PG_MDP_CATALOGUE"
 # Atelier JupyterLab (profil atelier, ADR 0021) : lecture seule, jamais d'écriture.
 creer_role atelier         "$PG_MDP_ATELIER"
+# MLflow (profil ml, ADR 0024) : base de suivi des entraînements et du registre.
+creer_role mlflow          "$PG_MDP_MLFLOW"
 
 # Debezium lit le WAL : il lui faut l'attribut REPLICATION (pas superuser).
 creer_role debezium        "$PG_MDP_DEBEZIUM"
@@ -68,6 +70,7 @@ creer_base_dediee marquez        marquez
 creer_base_dediee nifi_registry  nifi_registry
 creer_base_dediee grafana        grafana
 creer_base_dediee openmetadata   openmetadata
+creer_base_dediee mlflow         mlflow
 
 # Grafana lit les tables Prefect (dashboards « Prefect & dbt ») en lecture seule.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname prefect <<'SQL'

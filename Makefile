@@ -10,7 +10,7 @@ PYTHON  := python -X utf8
 
 .PHONY: aide secrets secrets-cles secrets-chiffrer secrets-dechiffrer config demo-light demo-donnees demo-rls demo-sso demo-lac demo-stream demo-cdc demo-lineage demo-observabilite demo-ia demo-assistant demo-catalogue demo-incident demo-impact demo-construire construire construire-revoir construire-appliquer construire-rejeter construire-evaluer atelier atelier-executer atelier-hook dbt up down ps logs sante clean lint test
 
-PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue --profile atelier
+PROFILS_TOUS := --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue --profile atelier --profile ml
 
 aide: ## Affiche cette aide
 	@$(PYTHON) scripts/afficher_aide.py Makefile
@@ -107,6 +107,11 @@ atelier-executer: ## Exécute les trois notebooks de référence dans le contene
 atelier-hook: ## Installe le filtre git nbstripout (une fois par clone) : les sorties ne sont jamais commitées
 	@$(PYTHON) -m nbstripout --install
 	@echo "Filtre nbstripout installé dans .git/config (attributs : .gitattributes)."
+# --- Apprentissage automatique (ADR 0024) : MLflow, entraînement et prédiction par Prefect
+ml: ## Démarre MLflow (profil ml, SSO administrateurs) : suivi des entraînements, registre de modèles
+	$(COMPOSE) --profile core --profile ml up -d --build --wait
+	@$(PYTHON) scripts/afficher_acces.py --profils core ml
+
 # --- Agents de construction (ADR 0019) : une phrase -> flow + modèles dbt + dashboard, relus par un humain
 CONSTRUIRE_PARAMS := $(foreach p,$(PARAMS),--param $(p))
 
@@ -155,8 +160,8 @@ clean: ## Arrête tout ET supprime les volumes (destructif, demande confirmation
 	$(COMPOSE) --profile "*" down -v --remove-orphans
 
 lint: ## Vérifie le code Python (ruff) et la configuration Compose
-	ruff check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue tests
-	ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue tests
+	ruff check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue services/mlflow tests
+	ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue services/mlflow tests
 	@$(COMPOSE) $(PROFILS_TOUS) config --quiet
 
 test: ## Lance les tests Python

@@ -52,6 +52,7 @@ images, démarre le socle et attend que chaque service soit sain (≈ 3 min la p
 | Assistant IA | http://assistant.terradata.localhost | Chat avec la plateforme via MCP (profil `ia`, OIDC) |
 | OpenMetadata | http://catalogue.terradata.localhost | Catalogue de données : recherche, descriptions dbt, tests, lineage (profil `catalogue`, OIDC) |
 | JupyterLab | http://jupyter.terradata.localhost | Atelier d'exploration : DuckDB sur S3, Polars, `analytic` en lecture seule, Ollama (profil `atelier`, SSO) |
+| MLflow | http://mlflow.terradata.localhost | Suivi des entraînements et registre de modèles ; entraînement et prédiction par Prefect (profil `ml`, SSO) |
 
 Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
 affiche les comptes et ce que chacun peut voir.
@@ -404,6 +405,24 @@ mesure — qui devient ensuite un flow ou un modèle dbt. Les carnets sont exéc
 des tests. Pourquoi pas JupyterHub ni papermill :
 [ADR 0021](docs/adr/0021-atelier-exploration.md).
 
+## Apprentissage automatique : MLflow (profil `ml`)
+
+```bash
+make ml                 # démarre MLflow (+ ≈ 0,8 Go de RAM), affiche l'URL et les droits
+```
+
+http://mlflow.terradata.localhost (SSO, groupe `administrateurs`) ouvre le suivi des
+entraînements et le registre des modèles. Métadonnées dans la base `mlflow` de l'instance
+PostgreSQL, artefacts dans le bucket S3 `mlflow` de RustFS, servis par le serveur lui-même :
+un client n'a besoin que de `MLFLOW_TRACKING_URI=http://mlflow:5000`, jamais des clés S3.
+
+Règle du projet : **un modèle s'entraîne dans un flow Prefect, jamais dans un notebook**. Le
+notebook explore et journalise des essais ; le flow `entrainer-modele` lit `marts`, entraîne,
+journalise, et promeut la version par l'alias `production` si elle bat la précédente ; le flow
+`predire-<domaine>` charge l'alias et écrit `marts.prevision_*`, testées par dbt et affichées
+dans Superset. Pourquoi MLflow et pas une API d'inférence ni Kubeflow :
+[ADR 0024](docs/adr/0024-mlflow-profil-ml.md).
+
 ## Architecture
 
 ```
@@ -440,13 +459,14 @@ des tests. Pourquoi pas JupyterHub ni papermill :
   └──────────────────────────────────────┘
 
   Atelier (profil atelier) : JupyterLab (SSO) ── rôle `atelier` lecture seule ──► analytic · S3 (DuckDB) · Ollama
+  ML (profil ml)           : MLflow (SSO) ◄── worker Prefect (entraîner, prédire) · JupyterLab (essais) ──► base `mlflow` · S3 `mlflow`
 ```
 
 Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
 (Redpanda, Console, Debezium, Bytewax, simulateur), `gouvernance` (Marquez),
 `observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters), `ia`
-(Ollama, serveurs MCP, assistant Chainlit), `catalogue` (OpenMetadata, OpenSearch) et
-`atelier` (JupyterLab). Chaque
+(Ollama, serveurs MCP, assistant Chainlit), `catalogue` (OpenMetadata, OpenSearch),
+`atelier` (JupyterLab) et `ml` (MLflow). Chaque
 profil est optionnel : les flows
 détectent l'absence de Marquez, d'Ollama ou d'Alertmanager et continuent sans eux. Les
 étapes suivantes sont décrites dans la [feuille de route](docs/feuille-de-route.md).
@@ -491,7 +511,8 @@ terradata/
 │   ├── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
 │   ├── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
 │   ├── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
-│   └── jupyter/{compose.yml, Dockerfile}                      # atelier d'exploration (profil atelier), SSO, lecture seule
+│   ├── jupyter/{compose.yml, Dockerfile}                      # atelier d'exploration (profil atelier), SSO, lecture seule
+│   └── mlflow/{compose.yml, Dockerfile, demarrer.py}          # suivi des entraînements et registre de modèles (profil ml), SSO
 ├── notebooks/                # carnets de référence (01 source, 02 zone brute DuckDB, 03 prompt RAG), sorties nettoyées ; brouillons/ ignoré
 ├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli, impact, incident
 │   ├── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset, catalogue, observabilite, acces, construction
@@ -534,7 +555,8 @@ make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + db
 make demo-construire # profil ia : les agents proposent un pipeline complet (SUJET= URL= PARAMS= avec make construire)
 make construire-revoir / construire-appliquer / construire-rejeter SUJET=…   # relecture humaine puis application
 make atelier       # profil atelier : JupyterLab (SSO) ; atelier-executer rejoue les carnets, atelier-hook active nbstripout
-make sante PROFILS="core streaming gouvernance observabilite ia catalogue atelier"
+make ml            # profil ml : MLflow (SSO), suivi des entraînements et registre de modèles
+make sante PROFILS="core streaming gouvernance observabilite ia catalogue atelier ml"
 make dbt ARGS=...  # commande dbt dans le worker
 make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)
 make ps            # état et santé des conteneurs

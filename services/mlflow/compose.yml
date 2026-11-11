@@ -1,0 +1,66 @@
+# ------------------------------------------------------------------------------
+# MLflow — suivi des entraînements et registre de modèles (profil ml, ADR 0024)
+#
+# Rôle : chaque entraînement (paramètres, métriques, artefacts) est journalisé ;
+# chaque modèle retenu est versionné dans le registre et promu par alias
+# (`production`). Le worker Prefect charge le modèle par cet alias pour prédire.
+#
+# Stockage : métadonnées dans la base `mlflow` de l'instance PostgreSQL
+# (ADR 0013), artefacts dans le bucket S3 `mlflow` de RustFS. Le serveur sert
+# les artefacts lui-même : les clients n'ont besoin que de MLFLOW_TRACKING_URI.
+#
+# Accès : mlflow.<domaine> derrière oauth2-proxy (groupe `administrateurs`) ;
+# en interne, http://mlflow:5000 pour le worker Prefect et JupyterLab.
+# ------------------------------------------------------------------------------
+services:
+  mlflow:
+    image: terradata/mlflow:latest
+    container_name: terradata-mlflow
+    profiles: ["ml"]
+    build:
+      context: .
+      dockerfile: services/mlflow/Dockerfile
+      args:
+        VERSION_MLFLOW: ${VERSION_MLFLOW}
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      oauth2-proxy:
+        condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      TZ: ${TZ}
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://mlflow:${PG_MDP_MLFLOW}@postgresql:5432/mlflow
+      MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
+      AWS_ACCESS_KEY_ID: ${S3_CLE_ACCES}
+      AWS_SECRET_ACCESS_KEY: ${S3_CLE_SECRETE}
+      AWS_DEFAULT_REGION: us-east-1
+      S3_BUCKET_MLFLOW: ${S3_BUCKET_MLFLOW:-mlflow}
+      # Pas d'exécuteur de jobs (évaluation GenAI) : il lance 5 processus Huey
+      # d'environ 200 Mo chacun, inutiles pour le suivi et le registre.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    networks:
+      - terradata-net
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.mlflow.rule: Host(`mlflow.${DOMAINE}`)
+      traefik.http.routers.mlflow.middlewares: sso@docker
+      traefik.http.services.mlflow.loadbalancer.server.port: "5000"
+    healthcheck:
+      # L'image n'a ni curl ni wget : on interroge /health avec la stdlib Python.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    mem_limit: 768m
+    cpus: 1.0
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
