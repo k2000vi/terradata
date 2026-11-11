@@ -26,3 +26,9 @@ sources:
         loaded_at_field: date_obs::timestamp
         freshness:
           warn_after: {count: 30, period: day}
+      - name: prevision_debit
+        description: >
+          Prévisions de débit produites par le flow Prefect `predire-debit` avec le modèle
+          MLflow en production (ADR 0024). Historique conservé : plusieurs prévisions peuvent
+          viser le même (station, date_prevision). Absente tant que le flow n'a pas tourné :
+          `stg_prevision_debit` reste alors une vue vide.

@@ -54,19 +54,44 @@ Le ML a besoin de **traçabilité** (quelle donnée, quels paramètres, quel sco
 | Rôle | Où | Ce qu'il fait |
 |---|---|---|
 | Explorer | JupyterLab (profil `atelier`) | Essais, `mlflow.log_*` vers une expérience `brouillons` ; **ne promeut jamais** un modèle |
-| Entraîner | flow Prefect `entrainer-modele` | Lit `marts`, entraîne, journalise paramètres/métriques/artefact, compare au modèle courant, pose l'alias `production` si le score est meilleur |
-| Prédire | flow Prefect `predire-<domaine>` | Charge `models:/<nom>@production`, écrit `marts.prevision_*` ; dbt teste (`not_null`, plage de valeurs), Superset affiche |
+| Entraîner | flow Prefect `entrainer-<domaine>` | Lit `marts`, entraîne, journalise paramètres/métriques/artefact, compare au modèle courant, pose l'alias `production` si le score est meilleur |
+| Prédire | flow Prefect `predire-<domaine>` | Charge `models:/<nom>@production`, écrit `brut.prevision_<domaine>` ; dbt construit et teste `marts.prevision_*` (`not_null`, plage de valeurs), Superset affiche |
 
-Les bibliothèques ML (`mlflow`, `scikit-learn`, `lightgbm`) vont dans l'image du worker Prefect
-et dans celle de JupyterLab. La promotion d'un modèle est une **décision prise par le flow sur
+Pourquoi les prévisions passent par `brut` : le worker Prefect n'a pas le droit d'écrire dans
+`marts` (schéma dont dbt est propriétaire, [ADR 0003](0003-couches-brut-staging-marts.md)).
+Une prévision est une donnée produite comme une autre : elle entre par `brut`, est typée en
+`staging` et exposée en `marts` avec ses tests — même chemin que l'open data.
+
+Premier domaine livré : **`debit`** (`flows/ml/`). Modèle `prevision-debit`, gradient boosting
+scikit-learn sur `marts.fct_debit_journalier` qui prévoit le débit d'une station à J+7. Tout
+est **relatif au débit du jour** (différences de `log1p` : variations J-1, J-7, moyenne 7 jours,
+saison ; cible = variation à J+7) : une crue à 150 m³/s et un étiage à 4 m³/s pèsent autant, et
+le modèle prédit une variation plutôt qu'un niveau qu'un arbre ne sait pas extrapoler. Le
+premier essai en niveau absolu faisait trois fois moins bien que la persistance sur l'étiage.
+Critère de promotion (`decider_promotion`), toutes erreurs en m³/s : battre le modèle en
+production sur le même jeu de validation temporel ou, s'il n'y en a pas, battre la persistance
+(« dans 7 jours = aujourd'hui »). Avec un an de données : MAE 0,82 contre 0,87 m³/s. Peu
+d'itérations (100) et de feuilles (15) : un modèle plus gros apprend les crues d'hiver par cœur.
+`marts.prevision_debit_journalier` confronte chaque prévision au débit réel dès qu'il arrive :
+la qualité du modèle se lit dans Superset.
+
+Sérialisation : `cloudpickle`, pas `skops` (défaut de MLflow 3) qui refuse de recharger
+`HistGradientBoosting` sans liste de types de confiance, option que `load_model` n'a pas.
+
+Les bibliothèques ML (`mlflow`, `scikit-learn`) vont dans l'image du worker Prefect
+et dans celle de JupyterLab ; `lightgbm` sera ajouté si un domaine en a besoin. Le worker fixe
+`OMP_NUM_THREADS=1` : sans cela scikit-learn lance un thread par cœur de l'hôte en ignorant le
+quota `cpus` du conteneur. La promotion
+d'un modèle est une **décision prise par le flow sur
 un critère écrit** (score sur jeu de validation), relue dans l'interface MLflow ; aucun
 automate externe ne promeut.
 
 ### Lignage et catalogue, sans nouveau code
 
-- Le flow d'entraînement émet des événements OpenLineage vers Marquez (profil `gouvernance`,
-  [ADR 0011](0011-dbt-docs-et-marquez.md)) : `marts.x` → job `entrainer-modele` → artefact
-  `modele:<nom>@<version>` → `marts.prevision_*`.
+- Les flows émettent des événements OpenLineage vers Marquez (profil `gouvernance`,
+  [ADR 0011](0011-dbt-docs-et-marquez.md)) : `marts.fct_debit_journalier` → job
+  `entrainer-debit` → dataset `mlflow://prevision-debit` → job `predire-debit` →
+  `brut.prevision_debit` → dbt → `marts.prevision_debit_journalier`.
 - OpenMetadata (profil `catalogue`, [ADR 0018](0018-openmetadata-profil-catalogue.md)) possède
   un connecteur MLflow natif : les modèles apparaissent à côté des tables. Configuration seule.
 - L'assistant ([ADR 0020](0020-assistant-augmente.md)) reçoit, plus tard, un serveur MCP
@@ -96,6 +121,7 @@ automate externe ne promeut.
 - Un volume PostgreSQL créé avant cette ADR n'a pas la base `mlflow` : `make clean` puis
   redémarrage, ou création manuelle du rôle et de la base (même limite que pour les profils
   précédents).
-- Les étapes suivantes (flows `entrainer-modele` / `predire-*`, image du worker, JupyterLab,
-  Marquez, OpenMetadata, Grafana, MCP) sont décrites dans la feuille de route ; cette ADR ne
-  livre que le service et ses règles.
+- Étape 1 : le service et ses règles. Étape 2 : flows `entrainer-debit` / `predire-debit`,
+  bibliothèques ML dans les images du worker et de JupyterLab, chaîne dbt des prévisions,
+  lineage Marquez. Restent (feuille de route) : connecteur MLflow d'OpenMetadata, métriques de
+  dérive dans Grafana, serveur MCP MLflow en lecture seule.

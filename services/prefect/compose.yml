@@ -101,6 +101,13 @@ services:
       OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
       OLLAMA_THREADS: ${OLLAMA_CPUS:-4}
       ALERTMANAGER_URL: http://alertmanager:9093
+      # Brique ML (profil ml, ADR 0024) : flows entrainer-debit / predire-debit.
+      # Le serveur fait proxy vers S3 : le worker n'a besoin que de cette URI.
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      # scikit-learn/numpy (OpenMP, BLAS) lancent sinon autant de threads que de
+      # cœurs de l'hôte, en ignorant le quota `cpus` ci-dessous : sur-souscription.
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
     # Crée le work pool s'il manque (le deploy non interactif l'exige), enregistre
     # les déploiements de flows/prefect.yaml (idempotent), puis démarre le worker.
     # Un conteneur one-shot séparé ferait échouer `up --wait` (Compose considère

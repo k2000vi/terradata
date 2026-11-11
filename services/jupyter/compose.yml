@@ -44,6 +44,10 @@ services:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODELE_EMBEDDING: ${OLLAMA_MODELE_EMBEDDING:-bge-m3}
       OLLAMA_MODELE_GENERATION: ${OLLAMA_MODELE_GENERATION:-qwen3:4b-instruct}
+      # MLflow (profil ml, ADR 0024) : les essais vont dans l'expérience `brouillons`.
+      # Le notebook journalise, il ne promeut jamais un modèle (c'est le flow Prefect).
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: brouillons
       # Image Jupyter Docker Stacks : lab par défaut, pas de token (SSO en amont).
       DOCKER_STACKS_JUPYTER_CMD: lab
     command:

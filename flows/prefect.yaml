@@ -106,3 +106,19 @@ deployments:
     work_pool:
       name: demo
     tags: ["ia", "incident"]
+
+  - name: demo
+    description: Entraîne le modèle de prévision du débit à J+7 (marts.fct_debit_journalier), le journalise dans MLflow et le promeut s'il bat le modèle en production (profil ml).
+    entrypoint: ml/entrainer_debit.py:entrainer_debit
+    parameters:
+      horizon_jours: 7
+    work_pool:
+      name: demo
+    tags: ["demo", "ml"]
+
+  - name: demo
+    description: Calcule une prévision de débit par station avec le modèle MLflow en production et l'ajoute à brut.prevision_debit (puis dbt construit marts.prevision_debit_journalier).
+    entrypoint: ml/predire_debit.py:predire_debit
+    work_pool:
+      name: demo
+    tags: ["demo", "ml"]

@@ -51,6 +51,18 @@ def dataset_s3(uri: str) -> dict:
     return {"namespace": f"s3://{partie.netloc}", "name": partie.path.lstrip("/")}
 
 
+def dataset_mlflow(nom_modele: str, version: str | int) -> dict:
+    """Décrit une version de modèle du registre MLflow (ADR 0024) comme dataset.
+
+    Permet à Marquez de relier `marts.x` → `entrainer-<domaine>` → modèle → `predire-<domaine>`.
+
+    Args:
+        nom_modele: Nom dans le registre (ex. `prevision-debit`).
+        version: Numéro de version MLflow.
+    """
+    return {"namespace": "mlflow://mlflow:5000", "name": f"modeles/{nom_modele}/{version}"}
+
+
 def dataset_postgres(schema: str, table: str, colonnes: pl.Schema | None = None) -> dict:
     """Décrit une table PostgreSQL avec, si fourni, son schéma de colonnes.
 

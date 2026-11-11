@@ -72,3 +72,34 @@ models:
               max_value: 10000
       - name: code_territoire
         description: Peut être NULL si la station est hors des communes chargées.
+
+  - name: prevision_debit_journalier
+    description: >
+      Dernière prévision de débit (m³/s) par station et jour visé, produite par le modèle
+      MLflow en production (ADR 0024), avec le débit observé et l'écart dès que la date est
+      atteinte. Grain = une station × un jour prévu.
+    data_tests:
+      - unique:
+          column_name: "code_station || '|' || date_prevision"
+    columns:
+      - name: code_station
+        data_tests: [not_null]
+      - name: date_prevision
+        data_tests: [not_null]
+      - name: horizon_jours
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 1
+              max_value: 30
+      - name: debit_prevu_m3s
+        description: Prévision bornée à 0 par le flow ; même plafond de vraisemblance que les observations.
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 10000
+      - name: debit_observe_m3s
+        description: NULL tant que le jour prévu n'est pas observé.
+      - name: version_modele
+        data_tests: [not_null]

@@ -5,9 +5,12 @@ dbt-core>=1.9,<2
 dbt-postgres>=1.9,<2
 duckdb>=1.1,<2
 httpx>=0.28,<1
+# Brique ML (ADR 0024) : client MLflow aligné sur la version du serveur, modèles tabulaires.
+mlflow>=3.18,<4
 openlineage-dbt>=1.50,<2
 openlineage-python>=1.50,<2
 polars>=1.20,<2
 psycopg[binary]>=3.2,<4
 pyarrow>=18,<22
 pydantic>=2.10,<3
+scikit-learn>=1.6,<2

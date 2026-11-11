@@ -38,3 +38,17 @@ models:
         data_tests: [not_null]
       - name: debit_moyen_m3s
         data_tests: [not_null]
+
+  - name: stg_prevision_debit
+    description: >
+      Prévisions de débit du flow `predire-debit` (ADR 0024), typées. Vue vide tant que
+      le flow n'a jamais tourné.
+    columns:
+      - name: code_station
+        data_tests: [not_null]
+      - name: date_prevision
+        data_tests: [not_null]
+      - name: debit_prevu_m3s
+        data_tests: [not_null]
+      - name: version_modele
+        data_tests: [not_null]

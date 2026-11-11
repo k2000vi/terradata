@@ -53,6 +53,36 @@ def ecrire_table(df: pl.DataFrame, schema: str, table: str) -> int:
     return df.height
 
 
+def ajouter_lignes(df: pl.DataFrame, schema: str, table: str) -> int:
+    """Ajoute les lignes d'un DataFrame à une table sans la vider (création si absente).
+
+    Pour les tables qui gardent un historique (ex. prévisions successives), où
+    chaque run complète les précédents au lieu de les remplacer.
+
+    Args:
+        df: Données à ajouter.
+        schema: Schéma cible.
+        table: Nom de la table.
+
+    Returns:
+        Nombre de lignes ajoutées.
+    """
+    # ADBC ne crée pas la table en mode append : au premier run elle est créée
+    # d'après le schéma du DataFrame (comme dans ecrire_table).
+    mode = "append" if table_existe(schema, table) else "replace"
+    df.write_database(f"{schema}.{table}", connection=url_analytic(), if_table_exists=mode, engine="adbc")
+    return df.height
+
+
+def lire_requete(requete: str) -> pl.DataFrame:
+    """Lit le résultat d'une requête SQL (sans paramètre) dans un DataFrame Polars.
+
+    Args:
+        requete: SELECT à exécuter avec le rôle du worker (lecture sur staging, marts).
+    """
+    return pl.read_database_uri(requete, url_analytic(), engine="adbc")
+
+
 @task(retries=2, retry_delay_seconds=5)
 def deposer_dans_le_lac(df: pl.DataFrame, source: str) -> str:
     """Archive la source telle que téléchargée dans la zone brute S3 (Parquet).

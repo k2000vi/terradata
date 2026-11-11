@@ -417,11 +417,24 @@ PostgreSQL, artefacts dans le bucket S3 `mlflow` de RustFS, servis par le serveu
 un client n'a besoin que de `MLFLOW_TRACKING_URI=http://mlflow:5000`, jamais des clés S3.
 
 Règle du projet : **un modèle s'entraîne dans un flow Prefect, jamais dans un notebook**. Le
-notebook explore et journalise des essais ; le flow `entrainer-modele` lit `marts`, entraîne,
-journalise, et promeut la version par l'alias `production` si elle bat la précédente ; le flow
-`predire-<domaine>` charge l'alias et écrit `marts.prevision_*`, testées par dbt et affichées
-dans Superset. Pourquoi MLflow et pas une API d'inférence ni Kubeflow :
-[ADR 0024](docs/adr/0024-mlflow-profil-ml.md).
+notebook explore et journalise des essais (expérience `brouillons`) ; le flow
+`entrainer-<domaine>` lit `marts`, entraîne, journalise, et promeut la version par l'alias
+`production` si elle bat la précédente (ou, pour la première, la prévision naïve) ; le flow
+`predire-<domaine>` charge l'alias et écrit `brut.prevision_<domaine>`, que dbt type, teste et
+expose en `marts.prevision_<domaine>_journalier` pour Superset. Pourquoi MLflow et pas une API
+d'inférence ni Kubeflow : [ADR 0024](docs/adr/0024-mlflow-profil-ml.md).
+
+Premier domaine : la prévision de débit à J+7 par station (`flows/ml/`).
+
+```bash
+docker exec terradata-prefect-worker prefect deployment run entrainer-debit/demo --watch   # modèle prevision-debit, promu si meilleur
+docker exec terradata-prefect-worker prefect deployment run predire-debit/demo --watch     # 1 prévision par station → brut.prevision_debit
+make dbt                                                                                   # → marts.prevision_debit_journalier (+ tests)
+```
+
+Le second flow refuse de tourner tant qu'aucune version ne porte l'alias `production` : pas de
+prévision sans modèle validé. Dans MLflow, chaque entraînement garde ses paramètres, sa MAE en
+m³/s contre la persistance et la raison de la promotion (tag `raison_promotion`).
 
 ## Architecture
 
@@ -525,6 +538,7 @@ terradata/
 │   ├── ingestion/            # communes, adresses, hydrométrie, complète
 │   ├── cdc/                  # simulation d'interventions, consommation des événements Debezium
 │   ├── ia/                   # client Ollama, indexation RAG, assistant documentaire, diagnostic d'incident
+│   ├── ml/                   # caractéristiques (fonctions pures testées), entrainer-debit, predire-debit (MLflow)
 │   └── transformation/       # dbt build (via dbt-ol) + docs, rapport en artefact Prefect
 ├── streaming/                # simulateur IoT et dataflow Bytewax (detection.py testé sans Bytewax)
 ├── secrets/                  # README + .env chiffré par sops (clé age jamais versionnée)
