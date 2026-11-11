@@ -78,7 +78,7 @@ demo-assistant: ## Démarre l'assistant conversationnel (serveurs MCP + Chainlit
 	docker exec terradata-assistant python -X utf8 -m assistant.cli "$(or $(QUESTION),Quelles sont les 5 communes les plus peuplées et dans quelle intercommunalité ?)"
 	@$(PYTHON) scripts/afficher_acces.py --profils core ia
 
-demo-catalogue: ## Démarre OpenMetadata (profil catalogue, ≈ 3,5 Go) et catalogue PostgreSQL + dbt (descriptions, tests, lineage)
+demo-catalogue: ## Démarre OpenMetadata (profil catalogue, ≈ 3,5 Go) et catalogue PostgreSQL + dbt (+ modèles MLflow si le profil ml tourne)
 	$(COMPOSE) --profile core --profile catalogue up -d --build --wait
 	$(COMPOSE) --profile core --profile catalogue run --rm openmetadata-ingestion
 	@$(PYTHON) scripts/afficher_acces.py --profils core catalogue

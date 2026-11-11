@@ -7,8 +7,9 @@
 #                             catalogue.<domaine> ; connexion OIDC Keycloak native
 #                             (client `openmetadata`), pas d'oauth2-proxy devant.
 # - openmetadata-ingestion  : conteneur one-shot (`docker compose run`) qui
-#                             catalogue PostgreSQL puis importe les artefacts dbt
-#                             (descriptions, tests, lineage). Pas d'Airflow.
+#                             catalogue PostgreSQL, importe les artefacts dbt
+#                             (descriptions, tests, lineage) et, si le profil
+#                             `ml` tourne, les modèles du registre MLflow. Pas d'Airflow.
 #
 # Empreinte ≈ 3,5 Go : à démarrer avec `core` seul (`make demo-catalogue`).
 # ------------------------------------------------------------------------------
@@ -167,6 +168,8 @@ services:
       CATALOGUE_PG_MDP: ${PG_MDP_CATALOGUE}
       CATALOGUE_SCHEMAS: ${CATALOGUE_SCHEMAS:-brut,staging,marts,rls}
       DBT_TARGET: /opt/dbt/target
+      # Registre de modèles (profil ml, ADR 0024) : catalogué seulement s'il répond.
+      MLFLOW_URL: http://mlflow:5000
     command: ["python", "-X", "utf8", "/opt/catalogue/ingerer.py"]
     volumes:
       - ./services/openmetadata/catalogue:/opt/catalogue:ro

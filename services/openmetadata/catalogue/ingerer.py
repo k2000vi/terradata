@@ -11,7 +11,8 @@ Aucun Airflow : les deux workflows sont lancés directement en Python.
 4. récupérer le jeton du compte technique `ingestion-bot` ;
 5. cataloguer la base `analytic` (schémas brut, staging, marts, rls) ;
 6. importer manifest/catalog/run_results dbt : descriptions, tests, lineage modèle → modèle ;
-7. afficher un résumé (tables, descriptions, lineage).
+7. si le profil `ml` tourne, cataloguer les modèles du registre MLflow (ADR 0024) ;
+8. afficher un résumé (tables, descriptions, lineage, modèles).
 
 Exemple (depuis la racine du dépôt) :
     docker compose --profile core --profile catalogue run --rm openmetadata-ingestion
@@ -34,9 +35,11 @@ URL_JETON_KEYCLOAK = (
 SECRET_CLIENT_KEYCLOAK = os.environ["KEYCLOAK_OPENMETADATA_SECRET"]
 MDP_ADMIN_KEYCLOAK = os.environ["KEYCLOAK_DEMO_MDP"]
 NOM_SERVICE = "postgresql-terradata"
+NOM_SERVICE_MLFLOW = "mlflow-terradata"
 BASE_CATALOGUEE = "analytic"
 COMPTE_ASSISTANT = "service-account-assistant-lecture"
 DOMAINE = os.environ.get("DOMAINE", "terradata.localhost")
+URL_MLFLOW = os.environ.get("MLFLOW_URL", "http://mlflow:5000")
 SCHEMAS = [
     s.strip() for s in os.environ.get("CATALOGUE_SCHEMAS", "brut,staging,marts,rls").split(",") if s.strip()
 ]
@@ -189,6 +192,34 @@ def workflow_dbt(jeton_bot: str) -> dict:
     }
 
 
+def mlflow_joignable() -> bool:
+    """Indique si le serveur MLflow répond : le profil `ml` est optionnel (ADR 0024)."""
+    try:
+        return requests.get(f"{URL_MLFLOW}/health", timeout=5).ok
+    except requests.RequestException:
+        return False
+
+
+def workflow_mlflow(jeton_bot: str) -> dict:
+    """Workflow MLflow : modèles enregistrés, dernière version, hyperparamètres, métriques.
+
+    Le serveur MLflow fait aussi registre et proxy d'artefacts : une seule URL suffit,
+    le conteneur d'ingestion n'a besoin ni des clés S3 ni de la base `mlflow`.
+    """
+    return {
+        "source": {
+            "type": "mlflow",
+            "serviceName": NOM_SERVICE_MLFLOW,
+            "serviceConnection": {
+                "config": {"type": "Mlflow", "trackingUri": URL_MLFLOW, "registryUri": URL_MLFLOW}
+            },
+            "sourceConfig": {"config": {"type": "MlModelMetadata", "markDeletedMlModels": True}},
+        },
+        "sink": {"type": "metadata-rest", "config": {}},
+        "workflowConfig": config_serveur(jeton_bot),
+    }
+
+
 def executer_workflow(nom: str, configuration: dict) -> None:
     """Lance un workflow d'ingestion et échoue explicitement s'il a rencontré des erreurs."""
     # Import local : la bibliothèque n'existe que dans l'image ingestion-base.
@@ -247,6 +278,25 @@ def afficher_resume(jeton_admin: str) -> None:
     print(f"\n{nb_liens} liens de lineage (modèle dbt -> table amont).")
 
 
+def afficher_modeles(jeton_admin: str) -> None:
+    """Affiche les modèles MLflow catalogués (nom, algorithme, nombre d'hyperparamètres)."""
+    entetes = {"Authorization": f"Bearer {jeton_admin}"}
+    reponse = requests.get(
+        f"{URL_API}/v1/mlmodels",
+        params={"service": NOM_SERVICE_MLFLOW, "limit": 100, "fields": "mlHyperParameters"},
+        headers=entetes,
+        timeout=DELAI_HTTP,
+    )
+    if not reponse.ok:
+        print(f"Modèles ML illisibles ({reponse.status_code}) : {reponse.text[:200]}")
+        return
+    modeles = reponse.json()["data"]
+    print(f"\n{len(modeles)} modèle(s) ML catalogué(s) dans {NOM_SERVICE_MLFLOW} :")
+    for modele in sorted(modeles, key=lambda m: m["name"]):
+        nb_params = len(modele.get("mlHyperParameters") or [])
+        print(f"  {modele['name']:<30} {modele.get('algorithm', '?'):<32} {nb_params} hyperparamètres")
+
+
 def declarer_compte_assistant(jeton_admin: str) -> None:
     """Crée, s'il manque, l'utilisateur OpenMetadata du compte de service de l'assistant (ADR 0020).
 
@@ -286,6 +336,11 @@ def principal() -> int:
         executer_workflow("PostgreSQL (métadonnées)", workflow_postgresql(jeton_bot))
         executer_workflow("dbt (descriptions, tests, lineage)", workflow_dbt(jeton_bot))
         afficher_resume(jeton_admin)
+        if mlflow_joignable():
+            executer_workflow("MLflow (modèles enregistrés)", workflow_mlflow(jeton_bot))
+            afficher_modeles(jeton_admin)
+        else:
+            print(f"\n>> MLflow absent sur {URL_MLFLOW} (profil ml arrêté) : modèles non catalogués.")
     except RuntimeError as erreur:
         print(f"ERREUR : {erreur}", file=sys.stderr)
         return 1

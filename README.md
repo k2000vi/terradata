@@ -188,7 +188,9 @@ hérités de dbt, résultats des tests de qualité et lineage modèle → modèl
 http://catalogue.terradata.localhost (connexion Keycloak native : `admin` est administrateur,
 les comptes `territoires` lecteurs). L'ingestion
 tourne **sans Airflow** : un conteneur one-shot catalogue PostgreSQL (`brut`, `staging`,
-`marts`, `rls`) puis lit les artefacts dbt déjà produits par `make demo-donnees`. Marquez
+`marts`, `rls`) puis lit les artefacts dbt déjà produits par `make demo-donnees`. Si le profil
+`ml` tourne, il catalogue aussi les modèles du registre MLflow (algorithme, hyperparamètres,
+dernière version) : `prevision-debit` apparaît à côté des tables qu'il lit et produit. Marquez
 reste le lineage d'exécution, OpenMetadata le catalogue
 ([ADR 0018](docs/adr/0018-openmetadata-profil-catalogue.md)).
 
@@ -565,7 +567,7 @@ make demo-ia       # profil ia : indexation de docs/ puis question à l'assistan
 make demo-assistant # profil ia : serveurs MCP + Chainlit, question à l'agent en CLI (QUESTION="…")
 make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation (DIAGNOSTIC=1 : + outils MCP)
 make demo-impact   # profils gouvernance + ia : lignage aval → dashboards → personnes à prévenir (TABLE=marts.…)
-make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt, résumé du catalogue
+make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt (+ modèles MLflow si profil ml), résumé du catalogue
 make demo-construire # profil ia : les agents proposent un pipeline complet (SUJET= URL= PARAMS= avec make construire)
 make construire-revoir / construire-appliquer / construire-rejeter SUJET=…   # relecture humaine puis application
 make atelier       # profil atelier : JupyterLab (SSO) ; atelier-executer rejoue les carnets, atelier-hook active nbstripout
