@@ -75,6 +75,12 @@ def main() -> None:
         # limite mémoire du conteneur et fait mourir les processus en boucle.
         "--workers",
         "1",
+        # Sans cette liste, MLflow 3 refuse l'en-tête Host des clients internes
+        # (« possible DNS rebinding attack ») : worker Prefect, Jupyter, Traefik.
+        "--allowed-hosts",
+        lire_variable("MLFLOW_HOTES_AUTORISES"),
+        "--cors-allowed-origins",
+        lire_variable("MLFLOW_ORIGINES_CORS"),
     ]
     os.execvp(commande[0], commande)
 

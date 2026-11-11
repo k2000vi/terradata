@@ -42,6 +42,9 @@ services:
       # Pas d'exécuteur de jobs (évaluation GenAI) : il lance 5 processus Huey
       # d'environ 200 Mo chacun, inutiles pour le suivi et le registre.
       MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+      # En-têtes Host acceptés : nom interne (clients Docker) et nom public (via Traefik).
+      MLFLOW_HOTES_AUTORISES: "mlflow,mlflow:5000,mlflow.${DOMAINE},localhost,127.0.0.1"
+      MLFLOW_ORIGINES_CORS: "https://mlflow.${DOMAINE},http://mlflow.${DOMAINE}"
     networks:
       - terradata-net
     labels:
