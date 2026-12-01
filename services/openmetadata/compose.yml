@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# OpenMetadata — catalogue de données (profil optionnel `catalogue`, ADR 0018)
+# OpenMetadata : catalogue de données (profil optionnel `catalogue`, ADR 0018)
 # - opensearch              : index de recherche du catalogue (512 Mo de heap).
 # - openmetadata-migrate    : applique les migrations dans la base `openmetadata`
 #                             de l'instance PostgreSQL partagée, puis s'arrête.
@@ -12,7 +11,6 @@
 #                             `ml` tourne, les modèles du registre MLflow. Pas d'Airflow.
 #
 # Empreinte ≈ 3,5 Go : à démarrer avec `core` seul (`make demo-catalogue`).
-# ------------------------------------------------------------------------------
 x-openmetadata-commun: &openmetadata-commun
   image: openmetadata/server:${VERSION_OPENMETADATA}
   profiles: ["catalogue"]

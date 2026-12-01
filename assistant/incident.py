@@ -42,7 +42,7 @@ def afficher(rapport: dict, service: str) -> None:
     alertes = rapport["alertes"]
     print(f"\n1. Alertes actives (Alertmanager) : {alertes['nombre']}")
     for a in alertes["alertes"]:
-        print(f"   [{a.get('severite') or '?'}] {a['nom']} ({a.get('service') or '?'}) — {a['resume']}")
+        print(f"   [{a.get('severite') or '?'}] {a['nom']} ({a.get('service') or '?'}) : {a['resume']}")
     print(f"   {alertes['url']}")
 
     cibles = rapport["cibles"]

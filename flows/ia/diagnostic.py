@@ -3,7 +3,7 @@
 Déclenché par le hook `outils.incident.signaler_incident`. Étapes :
 1. lecture du flow run et de ses logs via l'API Prefect ;
 2. extraction des lignes d'erreur ;
-3. explication par le RAG (documentation + Ollama) — repli sans IA si le profil
+3. explication par le RAG (documentation + Ollama), avec repli sans IA si le profil
    `ia` n'est pas démarré ;
 4. artefact Markdown « diagnostic-incident » dans l'UI Prefect ;
 5. alerte vers Alertmanager (→ ntfy) si le profil `observabilite` est démarré.
@@ -145,12 +145,12 @@ def expliquer(nom_flow: str, erreurs: list[str]) -> dict:
 def publier_diagnostic(infos: dict, erreurs: list[str], explication: dict) -> str:
     """Écrit l'artefact Markdown du diagnostic et retourne son contenu."""
     bloc_erreurs = "\n".join(f"- `{e[:400]}`" for e in erreurs) or "_aucune ligne d'erreur capturée_"
-    sources = "\n".join(f"- `{e['source']}` — {e['titre']}" for e in explication["extraits"])
+    sources = "\n".join(f"- `{e['source']}` : {e['titre']}" for e in explication["extraits"])
     markdown = (
         f"# Incident : {infos['nom_flow']} ({infos['etat']})\n\n"
         f"- Exécution : `{infos['nom_run']}` ({infos['id']})\n"
         f"- Début : {infos['debut']}\n"
-        f"- Message d'état : {infos['message_etat'] or '—'}\n\n"
+        f"- Message d'état : {infos['message_etat'] or '-'}\n\n"
         f"## Analyse\n\n{explication['reponse']}\n\n"
         f"## Erreurs relevées dans les logs\n\n{bloc_erreurs}\n"
     )

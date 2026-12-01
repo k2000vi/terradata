@@ -1,10 +1,8 @@
-# ------------------------------------------------------------------------------
-# Prefect 3 — orchestration (ADR 0005)
+# Prefect 3 : orchestration (ADR 0005)
 # - prefect-server : API + UI, métadonnées dans la base `prefect` de l'instance
 #   PostgreSQL partagée.
 # - prefect-worker : exécute les flows du dossier `flows/` (work pool `demo`,
 #   type process). Le pool est créé automatiquement au premier démarrage.
-# ------------------------------------------------------------------------------
 x-prefect-commun: &prefect-commun
   image: prefecthq/prefect:${VERSION_PREFECT}
   profiles: ["core"]

@@ -1,6 +1,6 @@
 {
   "uid": "terradata-prefect-dbt",
-  "title": "terradata — Prefect & dbt",
+  "title": "terradata : Prefect & dbt",
   "tags": [
     "terradata"
   ],
@@ -20,7 +20,7 @@
     {
       "id": 25,
       "type": "row",
-      "title": "Prefect — exécutions des flows",
+      "title": "Prefect : exécutions des flows",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -330,7 +330,7 @@
     {
       "id": 32,
       "type": "row",
-      "title": "dbt — données produites (base analytic)",
+      "title": "dbt : données produites (base analytic)",
       "collapsed": false,
       "gridPos": {
         "x": 0,

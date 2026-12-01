@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# Redpanda — bus d'événements compatible Kafka (ADR 0002)
+# Redpanda : bus d'événements compatible Kafka (ADR 0002)
 #
 # Nœud unique, SASL/SCRAM obligatoire, ACL par compte. La configuration du nœud
 # (redpanda.yaml) et du cluster (bootstrap.yaml) est versionnée dans config/ et
@@ -9,7 +8,6 @@
 #   admin       superutilisateur (rpk, Console)
 #   debezium    Kafka Connect : topics cdc.* et connect.*
 #   applicatif  Prefect, Bytewax, simulateur : topics mesures.*, lecture cdc.*
-# ------------------------------------------------------------------------------
 x-redpanda-logging: &redpanda-logging
   logging:
     driver: json-file

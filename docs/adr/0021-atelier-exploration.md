@@ -1,93 +1,47 @@
-# ADR 0021 — Atelier d'exploration : JupyterLab en brouillon, jamais en pipeline
+# ADR 0021 : Atelier d'exploration : JupyterLab derrière SSO en lecture seule
 
 - **Statut** : accepté
 - **Date** : 2026-11-09
 
 ## Contexte
 
-Avant d'écrire un flow Prefect ou un contrat de données ([ADR 0019](0019-agents-de-construction.md)),
-il faut regarder la source : types, valeurs manquantes, clé candidate, volume. Aujourd'hui cela
-passe par un script jetable ou DuckDB en ligne de commande, sans trace ni partage. Même
-besoin pour la zone brute S3 (« les Parquet sont-ils cohérents avec `brut.*` ? ») et pour les
-prompts RAG (« quel rappel sur cinq questions ? »).
+Avant d'écrire un nouveau flow d'ingestion ou un contrat de données ([ADR 0019](0019-agents-de-construction.md)), il est utile d'inspecter interactivement la source : structure JSON ou CSV, taux de valeurs manquantes, clés candidates et volumétrie. Le même besoin d'exploration ponctuelle se présente pour auditer les fichiers Parquet de la zone brute S3 ou ajuster un prompt RAG.
 
-Un notebook répond vite à ces questions, mais il est aussi la porte d'entrée classique de la
-dette : notebooks planifiés en production, sorties avec données personnelles commitées,
-identifiants en dur, droits d'écriture sur la base.
+Si les notebooks répondent bien à cet usage exploratoire, leur utilisation non encadrée dérive fréquemment en dette technique : exécution planifiée de carnets en guise de pipelines de production, secrets copiés dans des cellules ou validation dans Git de sorties contenant des données sensibles.
 
 ## Décision
 
-### Un JupyterLab mono-utilisateur, même identité que le reste
+### Instance JupyterLab mono-utilisateur sous SSO
 
-Service `jupyter` (image `quay.io/jupyter/minimal-notebook` + duckdb, polars, pyarrow,
-sqlalchemy, psycopg, httpx, boto3, pyyaml, nbstripout) en profil **`atelier`**, désactivé par
-défaut. Il est exposé sur `jupyter.<domaine>` derrière oauth2-proxy (middleware `sso@docker`,
-groupe `administrateurs`) ; l'authentification interne de Jupyter (token, mot de passe) est
-désactivée car le port n'est jamais publié. Pas de JupyterHub : un seul utilisateur, un noyau
-Python.
+Le service `jupyter` (construit sur `quay.io/jupyter/minimal-notebook` avec DuckDB, Polars, PyArrow, SQLAlchemy, `psycopg`, `httpx`, `boto3`, PyYAML et `nbstripout`) est fourni dans le profil optionnel `atelier`, désactivé par défaut. Il est publié sur `jupyter.<domaine>` derrière `oauth2-proxy` (`sso@docker`, restreint au groupe `administrateurs`) ; le port du conteneur n'étant pas exposé sur l'hôte, l'authentification interne par jeton Jupyter est désactivée au profit du SSO.
 
-### Un rôle PostgreSQL `atelier` en lecture seule
+### Accès PostgreSQL strictement en lecture seule
 
-Quatrième rôle applicatif, créé par `services/postgresql/init/01_creer_bases.sh` :
-`CONNECT` sur `analytic`, `USAGE` sur `brut`, `staging`, `marts`, `rls`, `rag`, et `SELECT`
-accordé par `ALTER DEFAULT PRIVILEGES` pour chaque rôle producteur (`dbt`, `prefect_worker`,
-`streaming`). Un `INSERT` depuis un notebook est refusé par PostgreSQL, pas par une
-convention.
+Le script d'initialisation `services/postgresql/init/01_creer_bases.sh` crée un rôle dédié `atelier` disposant uniquement de `CONNECT` sur `analytic`, de `USAGE` sur les schémas `brut`, `staging`, `marts`, `rls` et `rag`, et de `SELECT` accordé via `ALTER DEFAULT PRIVILEGES` sur les tables produites par `dbt`, `prefect_worker` et `streaming`. Toute tentative d'`INSERT`, `UPDATE` ou `CREATE TABLE` depuis un carnet est ainsi bloquée directement par PostgreSQL.
 
-### Le notebook est un brouillon, jamais un pipeline
+### Cloisonnement strict vis-à-vis de la production et hygiène Git
 
-- Aucun notebook n'est planifié ni appelé par Prefect. `tests/test_atelier.py` échoue si un
-  fichier `.ipynb` apparaît hors de `notebooks/` ou si `flows/`, `dbt/`, `streaming/`,
-  `assistant/`, `scripts/` ou `services/` mentionnent `notebooks/` ou `nbconvert`.
-- Le résultat attendu d'un notebook est un **artefact pour l'industrialisation** : un
-  `contrat.yml` (carnet 01) à soumettre aux agents de construction, un constat sur la zone
-  brute (02), une mesure de rappel (03) — pas une table.
-- Pas de papermill ni d'exécution planifiée : c'est le rôle de Prefect.
+- Aucun carnet n'est orchestré ni importé par la chaîne de production. La suite `tests/test_atelier.py` échoue en CI si un fichier `.ipynb` se trouve hors de `notebooks/` ou si l'un des répertoires applicatifs (`flows/`, `dbt/`, `streaming/`, `assistant/`, `scripts/`, `services/` hors `services/jupyter/`) référence `notebooks/`, `nbconvert` ou `papermill`.
+- Le nettoyage automatique des sorties à l'indexation Git passe par un filtre déclaré dans `.gitattributes` (`*.ipynb filter=nbstripout`), activé localement via `make atelier-hook`. En filet de sécurité, `tests/test_atelier.py` vérifie qu'aucune cellule versionnée ne conserve de sortie, de compteur d'exécution ni de secret en clair.
 
-### Versionné propre : sorties nettoyées par un filtre git
+### Trois carnets d'exploitation testés en intégration continue
 
-`.gitattributes` déclare `*.ipynb filter=nbstripout` ; `make atelier-hook` (ou
-`nbstripout --install`) active le filtre dans `.git/config`. Les sorties, compteurs
-d'exécution et métadonnées volatiles ne sont jamais indexés. `tests/test_atelier.py`
-vérifie que les carnets de référence sont sans sortie et sans identifiant en dur (ils lisent
-`ATELIER_PG_URL`, `S3_*`, `OLLAMA_*` depuis l'environnement du conteneur).
-
-### Trois carnets de référence, exécutés en CI
-
-| Carnet | Question | Sortie attendue |
+| Carnet | Objectif opérationnel | Résultat produit |
 |---|---|---|
-| `01_explorer_une_source` | « À quoi ressemble cette source open data ? » | Profil (types, manquants, clé candidate) et brouillon de contrat dans `notebooks/brouillons/` (ignoré par git) |
-| `02_zone_brute_duckdb` | « La zone brute S3 et `brut.*` racontent-ils la même chose ? » | Inventaire des Parquet (`read_blob`), comparaison de volumes et de top-N avec PostgreSQL |
-| `03_prompt_rag` | « Le RAG retrouve-t-il le bon passage ? » | Rappel@3 sur un jeu de questions, réponse citée, question piège refusée ; ignoré proprement si le profil `ia` est absent |
+| `01_explorer_une_source` | Profiler une source open data (schéma Polars, valeurs nulles, clés candidates, code INSEE, coordonnées) | Ébauche de contrat enregistrée dans `notebooks/brouillons/` (exclu de Git) |
+| `02_zone_brute_duckdb` | Inventorier le bucket `s3://brut` via `read_blob` et `read_parquet` (`hive_partitioning=true`) | Contrôle de cohérence des volumes et des agrégats entre les Parquet S3 et `brut.*` |
+| `03_prompt_rag` | Tester la recherche vectorielle `pgvector` et le comportement des prompts RAG | Mesure du `rappel@3` sur un jeu de questions et vérification du refus hors contexte (sauté proprement si le profil `ia` est inactif) |
 
-La CI exécute les trois carnets (`make atelier-executer`, `nbconvert --execute` dans le
-conteneur) : un carnet cassé est détecté comme un test cassé.
+Ces trois carnets sont analysés par `ruff` et exécutés de bout en bout en CI via `make atelier-executer` (`jupyter nbconvert --execute` vers `/tmp`).
 
 ## Alternatives écartées
 
-- **JupyterHub** : multi-utilisateurs, spawner Docker, ≈ 2 Go de plus — hors échelle d'une
-  démo ; l'identité est déjà portée par oauth2-proxy.
-- **Papermill / notebooks planifiés** : réintroduit le notebook comme pipeline ; Prefect +
-  Polars couvrent déjà ce rôle ([ADR 0016](0016-nifi-reporte.md)).
-- **Notebooks dans VS Code uniquement** : pas de reproductibilité (dépend du poste), pas de
-  démonstration via le navigateur, pas de rôle lecture seule imposé.
-- **Hook pre-commit (`.pre-commit-config.yaml`)** : le dépôt n'utilise pas `pre-commit` ;
-  ajouter l'outil pour un seul hook est disproportionné. Le filtre git fait le même travail
-  au moment de l'indexation, sans dépendance supplémentaire.
+- **JupyterHub** : gestion multi-conteneurs (~2 Go de RAM supplémentaires) inutile à l'échelle visée alors que `oauth2-proxy` assure déjà le contrôle d'accès.
+- **Papermill ou exécution planifiée de notebooks** : brouille la frontière entre brouillon interactif et traitement industrialisé, rôle assuré par Prefect et dbt ([ADR 0005](0005-prefect-orchestration.md), [ADR 0016](0016-nifi-reporte.md)).
+- **Exécution locale dans l'IDE uniquement** : dépendante du poste client et dépourvue des garanties réseau et lecture seule du conteneur `atelier`.
+- **Framework `pre-commit`** : ajouter l'outil pour un seul hook est superflu alors que le filtre natif `.gitattributes` couvre le besoin sans dépendance externe.
 
 ## Conséquences
 
-- Un endroit officiel pour explorer, avec les mêmes garde-fous (SSO, lecture seule) que les
-  autres services : plus de scripts jetables hors dépôt.
-- Le profil coûte ≈ 1 Go de RAM et ≈ 1,5 Go de disque ; il reste optionnel.
-- Les contributeurs doivent lancer une fois `make atelier-hook` après le clone : git ignore
-  silencieusement un filtre non configuré. Le test CI « sans sortie » rattrape l'oubli.
-- Ruff analyse aussi les `.ipynb` : les carnets respectent les mêmes règles que le code.
-
-## Écarts par rapport à la feuille de route
-
-- `nbstripout` par filtre git plutôt que par hook pre-commit (voir alternatives).
-- Carnet 02 : la jointure DuckDB entre `read_blob` et `read_parquet` n'est pas nécessaire ;
-  `read_blob` seul donne nom et taille des objets, `read_parquet(hive_partitioning=true)` le
-  contenu.
-- Le rôle `atelier` reçoit aussi `USAGE` sur `rls` et `rag` (nécessaires aux carnets 02 et 03).
+- Environnement d'exploration prêt à l'emploi (~1 Go de RAM et ~1,5 Go disque lorsque le profil `atelier` est démarré) sans risque d'altération des schémas analytiques.
+- Après un clonage neuf du dépôt, un contributeur qui modifie un carnet doit exécuter une fois `make atelier-hook` pour enregistrer le filtre dans `.git/config` ; en cas d'oubli, le test CI bloque immédiatement toute sortie non nettoyée.

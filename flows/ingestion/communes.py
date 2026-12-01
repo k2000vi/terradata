@@ -1,6 +1,6 @@
 """Ingestion des communes (nom, code INSEE, population, surface, centre) via geo.api.gouv.fr.
 
-Source : https://geo.api.gouv.fr — référentiel officiel, sans clé, à jour des fusions.
+Source : https://geo.api.gouv.fr (référentiel officiel, sans clé, à jour des fusions).
 Cible : `brut.communes`, une ligne par commune des départements demandés.
 """
 

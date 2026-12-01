@@ -1,11 +1,9 @@
-# ------------------------------------------------------------------------------
-# Traefik — point d'entrée HTTP unique
+# Traefik : point d'entrée HTTP unique
 # Chaque service se déclare par labels ; Traefik route `<service>.${DOMAINE}`.
 # Pas de TLS en démo locale (ajouté dans le profil `securite`).
 # L'entrée écoute sur PORT_HTTP à l'intérieur aussi : les conteneurs peuvent
 # ainsi joindre `http://auth.${DOMAINE}${SUFFIXE_PORT}` (alias réseau ci-dessous)
 # exactement comme le navigateur, ce qu'exige OIDC (émetteur identique).
-# ------------------------------------------------------------------------------
 services:
   traefik:
     image: traefik:${VERSION_TRAEFIK}

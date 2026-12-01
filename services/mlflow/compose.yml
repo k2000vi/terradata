@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# MLflow — suivi des entraînements et registre de modèles (profil ml, ADR 0024)
+# MLflow : suivi des entraînements et registre de modèles (profil ml, ADR 0024)
 #
 # Rôle : chaque entraînement (paramètres, métriques, artefacts) est journalisé ;
 # chaque modèle retenu est versionné dans le registre et promu par alias
@@ -11,7 +10,6 @@
 #
 # Accès : mlflow.<domaine> derrière oauth2-proxy (groupe `administrateurs`) ;
 # en interne, http://mlflow:5000 pour le worker Prefect et JupyterLab.
-# ------------------------------------------------------------------------------
 services:
   mlflow:
     image: terradata/mlflow:latest

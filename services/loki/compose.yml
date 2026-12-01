@@ -1,9 +1,7 @@
-# ------------------------------------------------------------------------------
-# Loki — stockage et interrogation centralisés des logs (profil observabilite)
+# Loki : stockage et interrogation centralisés des logs (profil observabilite)
 # Mode « single binary » avec stockage sur le système de fichiers : suffisant
 # pour une plateforme mono-machine. Les logs sont collectés par Alloy.
 # Loki n'est pas exposé via Traefik : on l'interroge depuis Grafana.
-# ------------------------------------------------------------------------------
 services:
   loki:
     image: grafana/loki:${VERSION_LOKI}

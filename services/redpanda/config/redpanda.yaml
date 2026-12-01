@@ -1,8 +1,6 @@
-# ------------------------------------------------------------------------------
 # Configuration du nœud Redpanda (node properties).
 # Recopiée dans /etc/redpanda/redpanda.yaml à chaque démarrage par
 # redpanda-preparation. Les propriétés du cluster sont dans bootstrap.yaml.
-# ------------------------------------------------------------------------------
 redpanda:
   data_directory: /var/lib/redpanda/data
   developer_mode: false

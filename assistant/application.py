@@ -63,7 +63,7 @@ async def demarrer() -> None:
     try:
         outils = await client_mcp.lister_outils(MCP_URL)
     except ConnectionError as erreur:
-        await cl.Message(content=f"⚠️ {erreur}").send()
+        await cl.Message(content=f"Attention : {erreur}").send()
         outils = []
     cl.user_session.set("outils", outils)
     cl.user_session.set("messages", [])
@@ -81,8 +81,8 @@ async def confirmer(outil: client_mcp.Outil, arguments: dict[str, Any]) -> bool:
         content=f"L'assistant souhaite exécuter **{agent.nom_complet(outil)}** avec "
         f"`{agent.formater_arguments(arguments)}`. Confirmer ?",
         actions=[
-            cl.Action(name="confirmer", payload={"valeur": True}, label="✅ Oui, lancer"),
-            cl.Action(name="annuler", payload={"valeur": False}, label="❌ Non"),
+            cl.Action(name="confirmer", payload={"valeur": True}, label="Oui, lancer"),
+            cl.Action(name="annuler", payload={"valeur": False}, label="Non"),
         ],
         timeout=120,
     ).send()
@@ -105,14 +105,14 @@ def utilisateur_peut_appliquer() -> bool:
 
 def resumer_construction(rapport: chef_de_projet.Rapport) -> str:
     """Compte rendu Markdown des trois agents et de la suite à donner."""
-    verdict = "✅ prête à relire" if rapport.ok else "❌ incomplète"
-    lignes = [f"### Proposition « {rapport.demande.sujet} » — {verdict}"]
+    verdict = "prête à relire" if rapport.ok else "incomplète"
+    lignes = [f"### Proposition « {rapport.demande.sujet} » : {verdict}"]
     for etape in rapport.etapes:
-        coche = "✅" if etape.ok else "❌"
+        coche = "[OK]" if etape.ok else "[ECHEC]"
         lignes.append(
             f"- {coche} **{etape.agent}** ({etape.essais} essai(s), {etape.duree_s} s) : {etape.resume}"
         )
-        lignes.extend(f"    - ⚠️ {erreur}" for erreur in etape.erreurs)
+        lignes.extend(f"    - Attention : {erreur}" for erreur in etape.erreurs)
     lignes.append(f"\nFichiers : {', '.join(f'`{f}`' for f in rapport.fichiers) or 'aucun'}")
     if utilisateur_peut_appliquer():
         sujet = rapport.demande.sujet
@@ -134,14 +134,14 @@ async def construire_pipeline(texte: str) -> str:
         demande = construire.analyser_commande(texte)
         outils = await client_mcp.lister_outils(MCP_URL, ("construction",))
         await cl.Message(
-            content=f"🏗️ Construction de **{demande.sujet}** depuis {demande.url} — "
+            content=f"Construction de **{demande.sujet}** depuis {demande.url} : "
             "ingestion, modélisation puis restitution. Rien n'est exécuté sur la plateforme."
         ).send()
         rapport = await chef_de_projet.construire(
             demande, outils, executer, construire.fabrique_modele, observer=afficher_etape
         )
     except (ValueError, RuntimeError, ConnectionError) as erreur:
-        return f"⚠️ Construction impossible : {erreur}"
+        return f"Construction impossible : {erreur}"
     return resumer_construction(rapport)
 
 
@@ -168,7 +168,7 @@ async def repondre(message: cl.Message) -> None:
             max_iterations=MAX_ITERATIONS,
         )
     except (RuntimeError, ConnectionError) as erreur:
-        texte = f"⚠️ L'assistant n'a pas pu répondre : {erreur}"
+        texte = f"L'assistant n'a pas pu répondre : {erreur}"
 
     cl.user_session.set("messages", messages)
     await cl.Message(content=texte).send()

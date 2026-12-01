@@ -69,7 +69,7 @@ def afficher(resultats: list[dict]) -> None:
     for r in resultats:
         mode = "gabarits" if r["sans_modele"] else "agents"
         etat = "OK" if r["ok"] else "KO"
-        etapes = ", ".join(f"{e['agent']}{'' if e['ok'] else '✗'}({e['essais']})" for e in r["etapes"])
+        etapes = ", ".join(f"{e['agent']}{'' if e['ok'] else '!'}({e['essais']})" for e in r["etapes"])
         print(f"{r['sujet']:<26} {mode:<12} {etat:<5} {r['duree_s']:>6}s  {etapes or r.get('erreur', '')}")
 
 
@@ -95,7 +95,7 @@ def principal(argv: list[str] | None = None) -> int:
     sortie = chemin.with_name("resultats.json")
     sortie.write_text(json.dumps(resultats, ensure_ascii=False, indent=2), encoding="utf-8")
     reussites = sum(r["ok"] for r in resultats)
-    print(f"\n{reussites}/{len(resultats)} source(s) réussie(s) — détail : {sortie}")
+    print(f"\n{reussites}/{len(resultats)} source(s) réussie(s), détail : {sortie}")
     return 0 if reussites == len(resultats) else 2
 
 

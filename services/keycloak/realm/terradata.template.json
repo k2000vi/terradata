@@ -1,6 +1,6 @@
 {
   "realm": "terradata",
-  "displayName": "terradata — plateforme data",
+  "displayName": "terradata : plateforme data",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,

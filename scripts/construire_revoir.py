@@ -54,7 +54,7 @@ def afficher_dashboard(sujet: str) -> None:
 
 def revoir(sujet: str) -> None:
     dossier = dossier_proposition(sujet)
-    titre(f"Proposition « {sujet} » — {dossier}")
+    titre(f"Proposition « {sujet} » ({dossier})")
 
     rapport = dossier / FICHIER_RAPPORT
     if rapport.is_file():

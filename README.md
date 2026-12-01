@@ -1,8 +1,6 @@
-# terradata — plateforme data portable, clonable, reproductible
+# terradata : plateforme data et IA locale sur Docker Compose
 
-> Une plateforme data complète (ingestion, transformation, orchestration, visualisation,
-> IA locale) qui tourne sur un seul poste avec Docker Compose, et dont chaque choix
-> technique est documenté. Clonez, lancez `make demo-light`, explorez.
+> Plateforme data complète (ingestion open data, zone brute S3, transformation dbt, géomatique PostGIS, séries temporelles, streaming, observabilité, MLflow et agents MCP locaux) déployable sur un seul poste avec Docker Compose et documentée par des ADR.
 
 [![CI](https://github.com/k2000vi/terradata/actions/workflows/ci.yml/badge.svg)](https://github.com/k2000vi/terradata/actions/workflows/ci.yml)
 ![Licence MIT](https://img.shields.io/badge/licence-MIT-green)
@@ -10,19 +8,15 @@
 
 ---
 
-## Pourquoi ce projet
+## Objectif du projet
 
-Les plateformes data « modernes » sont souvent présentées avec Kubernetes, un cloud et dix
-équipes. Ce dépôt montre qu'une **petite équipe** peut construire une plateforme sérieuse —
-sécurisée, observée, documentée — avec des briques open source et Docker Compose, sur
-une machine de 32 Go.
+Déployer une chaîne de données complète ne suppose pas nécessairement un cluster Kubernetes ni des services managés. Ce dépôt assemble des briques open source éprouvées autour de Docker Compose et d'un `Makefile` unique pour faire tourner, sur une machine de 16 à 32 Go de RAM, une plateforme sécurisée (SSO Keycloak, moindre privilège PostgreSQL, RLS), supervisée et reproductible.
 
-Chaque décision est tracée dans une [ADR](docs/adr/) : pourquoi Compose et pas Kubernetes,
-pourquoi une seule instance PostgreSQL, pourquoi Prefect et pas Airflow…
+Les choix d'architecture et les compromis associés sont détaillés dans le dossier [`docs/adr/`](docs/adr/) et l'historique des briques dans [`docs/feuille-de-route.md`](docs/feuille-de-route.md).
 
-## Démarrage en 3 commandes
+## Démarrage rapide
 
-Prérequis : Docker Desktop (ou Docker Engine + Compose ≥ 2.20), GNU make, Python ≥ 3.11.
+Prérequis : Docker Desktop (ou Docker Engine avec Compose >= 2.20), GNU `make`, Python >= 3.11.
 
 ```bash
 git clone https://github.com/k2000vi/terradata.git
@@ -30,76 +24,67 @@ cd terradata
 make demo-light
 ```
 
-`make demo-light` génère un fichier `.env` avec des secrets aléatoires, construit les
-images, démarre le socle et attend que chaque service soit sain (≈ 3 min la première fois).
+La cible `make demo-light` génère un fichier `.env` avec des mots de passe aléatoires s'il est absent, construit les images locales, démarre le profil `core` et attend que les sondes de santé soient vertes (compter environ 3 minutes au premier lancement).
 
-| Service | URL | Rôle |
-|---|---|---|
-| Superset | http://superset.terradata.localhost | Tableaux de bord (bouton **Keycloak**, comptes dans `.env`) |
-| Keycloak | http://auth.terradata.localhost | Identité unique (SSO), realm `terradata` |
-| Prefect | http://prefect.terradata.localhost | Orchestration des flows (SSO, groupe `administrateurs`) |
-| dbt docs | http://docs.terradata.localhost | Catalogue des modèles dbt (SSO) |
-| RustFS | http://rustfs.terradata.localhost | Console de la zone brute S3 (pas d'OIDC dans RustFS : identifiants `S3_*` dans `.env`) |
-| Traefik | http://traefik.terradata.localhost | Point d'entrée HTTP, dashboard (SSO) |
-| PostgreSQL | `127.0.0.1:5432` | Base analytique et métadonnées |
-| API S3 | http://s3.terradata.localhost (ou `127.0.0.1:9000`) | Zone brute, pour `aws s3`, DuckDB, Polars — API signée, pas de page web (403 attendu dans un navigateur) |
-| Redpanda Console | http://redpanda.terradata.localhost | Topics, consommateurs, ACL du bus d'événements (profil `streaming`, SSO) |
-| Debezium | http://debezium.terradata.localhost/connectors | API Kafka Connect : état des connecteurs CDC (profil `streaming`, SSO) |
-| Marquez | http://lineage.terradata.localhost | Lineage OpenLineage des runs dbt (profil `gouvernance`, SSO) |
-| Grafana | http://grafana.terradata.localhost | Métriques et logs (profil `observabilite`, OIDC) |
-| Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | Collecte, alertes, notifications (SSO) |
-| Ollama | http://ollama.terradata.localhost/api/tags | Modèles locaux (profil `ia`, SSO) |
-| Assistant IA | http://assistant.terradata.localhost | Chat avec la plateforme via MCP (profil `ia`, OIDC) |
-| OpenMetadata | http://catalogue.terradata.localhost | Catalogue de données : recherche, descriptions dbt, tests, lineage (profil `catalogue`, OIDC) |
-| JupyterLab | http://jupyter.terradata.localhost | Atelier d'exploration : DuckDB sur S3, Polars, `analytic` en lecture seule, Ollama (profil `atelier`, SSO) |
-| MLflow | http://mlflow.terradata.localhost | Suivi des entraînements et registre de modèles ; entraînement et prédiction par Prefect (profil `ml`, SSO) |
+| Service | URL par défaut | Profil | Rôle |
+|---|---|---|---|
+| Superset | http://superset.terradata.localhost | `core` | Tableaux de bord et exploration SQL (connexion OIDC Keycloak) |
+| Keycloak | http://auth.terradata.localhost | `core` | Fournisseur d'identité OIDC, realm `terradata` |
+| Prefect | http://prefect.terradata.localhost | `core` | Orchestration des flows (SSO, groupe `administrateurs`) |
+| dbt docs | http://docs.terradata.localhost | `core` | Documentation et graphe des modèles dbt (SSO) |
+| RustFS (console) | http://rustfs.terradata.localhost | `core` | Administration du stockage objet S3 (`S3_CLE_ACCES` / `S3_CLE_SECRETE` dans `.env`) |
+| API S3 RustFS | http://s3.terradata.localhost (`127.0.0.1:9000`) | `core` | Point d'accès S3 signé pour Prefect, DuckDB et MLflow (renvoie 403 dans un navigateur) |
+| Traefik | http://traefik.terradata.localhost | `core` | Reverse proxy HTTP et tableau de bord de routage (SSO) |
+| PostgreSQL 16 | `127.0.0.1:5432` | `core` | Base analytique (`PostGIS`, `TimescaleDB`, `pgvector`) et bases de métadonnées |
+| Redpanda Console | http://redpanda.terradata.localhost | `streaming` | Topics Kafka, groupes de consommateurs et ACL (SSO) |
+| Debezium | http://debezium.terradata.localhost/connectors | `streaming` | API Kafka Connect des connecteurs CDC (SSO) |
+| Marquez | http://lineage.terradata.localhost | `gouvernance` | Lignage d'exécution OpenLineage des flows et de dbt (SSO) |
+| Grafana | http://grafana.terradata.localhost | `observabilite` | Tableaux de bord de métriques, logs et dérive ML (OIDC) |
+| Prometheus / Alertmanager / ntfy | http://prometheus.terradata.localhost · http://alertes.terradata.localhost · http://ntfy.terradata.localhost | `observabilite` | Collecte de métriques, règles d'alerte et notifications push (SSO) |
+| Ollama | http://ollama.terradata.localhost/api/tags | `ia` | API des modèles locaux d'embeddings et de génération sur CPU (SSO) |
+| Assistant MCP | http://assistant.terradata.localhost | `ia` | Interface conversationnelle Chainlit connectée aux serveurs MCP (OIDC) |
+| OpenMetadata | http://catalogue.terradata.localhost | `catalogue` | Catalogue de données, recherche plein texte et glossaire (OIDC) |
+| JupyterLab | http://jupyter.terradata.localhost | `atelier` | Carnets d'exploration en lecture seule sur PostgreSQL et S3 (SSO) |
+| MLflow | http://mlflow.terradata.localhost | `ml` | Suivi des entraînements et registre des modèles (SSO) |
 
-Un seul compte ouvre tout : `admin` / `KEYCLOAK_DEMO_MDP` (dans `.env`). `make demo-sso`
-affiche les comptes et ce que chacun peut voir.
+Compte administrateur unique pour le SSO : `admin` avec le mot de passe `KEYCLOAK_DEMO_MDP` généré dans `.env` (`make demo-sso` rappelle les identifiants et les droits associés).
 
-Les adresses `*.terradata.localhost` sont résolues vers `127.0.0.1` par Chrome, Edge et
-Firefox sans configuration. Pour d'autres outils, ajoutez-les au fichier `hosts` ou
-utilisez `curl -H "Host: superset.terradata.localhost" http://127.0.0.1/`.
+Les sous-domaines `*.terradata.localhost` pointent automatiquement vers `127.0.0.1` dans les navigateurs récents et sous Windows, macOS et Linux. Pour un client en ligne de commande qui ne résout pas `*.localhost`, passer l'en-tête HTTP explicite (`curl -H "Host: superset.terradata.localhost" http://127.0.0.1/`) ou déclarer l'entrée dans le fichier `hosts`.
 
-Vérifier que tout répond, puis lancer le flow de bout en bout :
+Vérification de l'état global et test de bout en bout :
 
 ```bash
 make sante
 docker exec terradata-prefect-worker prefect deployment run verification-plateforme/demo
 ```
 
-## Charger des données réelles
+## Ingestion de données open data
 
 ```bash
 make demo-donnees
 ```
 
-Cette commande enchaîne trois étapes (≈ 3 min) : le flow `ingestion-complete`, le flow
-`transformation-dbt` (seeds, modèles, 62 tests, docs) puis le provisionnement de Superset.
-Les sources sont de l'open data français, sans clé d'API, pour un département (Dordogne
-par défaut, paramètre `departements` du flow) :
+Cette cible exécute successivement le flow `ingestion-complete`, le flow `transformation-dbt` (seeds, modèles, 62 tests et génération de la documentation) puis le script de configuration de Superset. Les jeux de données proviennent d'API publiques françaises sans clé, paramétrées par défaut sur le département de la Dordogne (`24`, modifiable via le paramètre `departements`) :
 
-| Source | Table | Volume (24) | Particularité |
+| Source | Table cible | Volume indicatif (`24`) | Particularités techniques |
 |---|---|---|---|
-| [geo.api.gouv.fr](https://geo.api.gouv.fr) | `brut.communes` | 503 lignes | population, surface, centroïde |
-| [Base Adresse Nationale](https://adresse.data.gouv.fr) | `brut.adresses` | ≈ 273 000 lignes | CSV gzip de 10 Mo, lu en flux par Polars |
-| [Hub'Eau hydrométrie v2](https://hubeau.eaufrance.fr) | `brut.hydrometrie_stations`, `brut.hydrometrie_observations` | 51 stations, ≈ 16 000 débits journaliers | pagination par curseur, hypertable TimescaleDB |
+| [geo.api.gouv.fr](https://geo.api.gouv.fr) | `brut.communes` | 503 lignes | Population, superficie, centroïde communal |
+| [Base Adresse Nationale](https://adresse.data.gouv.fr) | `brut.adresses` | ~273 000 lignes | Fichier CSV gzip lu et typé avec Polars, écrit via ADBC |
+| [Hub'Eau hydrométrie v2](https://hubeau.eaufrance.fr) | `brut.hydrometrie_stations`, `brut.hydrometrie_observations` | 51 stations, ~16 000 mesures | Pagination par curseur, stockage en hypertable TimescaleDB |
 
-Les téléchargements sont mis en cache dans `donnees/cache/` (ignoré par git) pour que
-les relances soient instantanées. Les tables du schéma `brut` sont remplacées à chaque
-exécution : c'est la zone brute, dbt (J3) construira les modèles dessus.
+Les fichiers téléchargés sont conservés localement dans `donnees/cache/` (exclu de Git) pour accélérer les relances. Les tables du schéma `brut` sont vidées et rechargées à chaque passage ([ADR 0004](docs/adr/0004-polars-et-adbc.md), [ADR 0005](docs/adr/0005-prefect-orchestration.md)).
 
-## Zone brute S3 : rejouer sans retélécharger
+## Zone brute S3 et lecture directe avec DuckDB
 
-Chaque source est archivée **telle que téléchargée**, en Parquet, dans RustFS (compatible
-S3) avant d'être écrite en base : `s3://brut/<source>/annee=AAAA/mois=MM/…parquet`.
-DuckDB lit ces fichiers directement, sans passer par PostgreSQL :
+Avant toute écriture dans PostgreSQL, chaque flow d'ingestion dépose une copie brute de la source au format Parquet compressé (`zstd`) dans RustFS selon un partitionnement Hive `s3://brut/<source>/annee=AAAA/mois=MM/<fichier>.parquet`. Cela permet de conserver l'historique des collectes et de rejouer les chargements sans solliciter les API externes ([ADR 0015](docs/adr/0015-rustfs-plutot-que-minio.md)).
+
+DuckDB peut interroger ces partitions directement sur S3 via `httpfs` :
 
 ```bash
 make demo-lac
 ```
 
-```
+```text
 Zone brute s3://brut : 4 fichier(s) Parquet
       5354 Kio  adresses/annee=2026/mois=10/adresses_2026-10-31T042456.parquet
   ...
@@ -107,123 +92,90 @@ Comptage DuckDB directement sur les Parquet (partitions Hive annee=/mois=) :
   adresses                        273,318 lignes dans 1 fichier(s)
 ```
 
-Pourquoi RustFS et pas MinIO : [ADR 0015](docs/adr/0015-rustfs-plutot-que-minio.md).
+## Modélisation SQL, PostGIS et tests de qualité (dbt)
 
-## Transformer avec dbt
+Le projet [`dbt/`](dbt/) structure la base `analytic` en trois couches ([ADR 0003](docs/adr/0003-couches-brut-staging-marts.md), [ADR 0007](docs/adr/0007-postgresql-postgis-timescaledb-pgvector.md)) :
 
-Le projet [`dbt/`](dbt/) construit une petite étoile dans PostgreSQL, testée à chaque run :
-
-```
-brut.*  ─►  staging.stg_*  (vues : types, dédoublonnage BAN, points PostGIS)
+```text
+brut.*  ─►  staging.stg_*  (vues : typage, dédoublonnage BAN, géométries PostGIS EPSG:4326)
         ─►  marts.dim_territoire · dim_commune · fct_adresses_commune · fct_debit_journalier
-        ─►  rls.perimetre_utilisateur  (qui a le droit de voir quel territoire)
+        ─►  rls.perimetre_utilisateur  (droits d'accès par territoire)
 ```
 
-- `dim_commune` rattache chaque commune au territoire de démonstration dont le chef-lieu
-  est le plus proche (`ST_Distance` PostGIS) ; `fct_debit_journalier` est en m³/s.
-- 62 tests (`unique`, `not_null`, `relationships`, test maison `valeur_positive`,
-  dbt-expectations sur les marts) ; le flow Prefect passe en `Failed` et publie un
-  artefact Markdown si un seul échoue.
-- La documentation générée (`dbt docs`) est servie sur http://docs.terradata.localhost.
+- `dim_commune` calcule la densité de population et rattache chaque commune au territoire de démonstration dont le chef-lieu est le plus proche à l'aide de `ST_Distance` (PostGIS).
+- 62 tests de qualité contrôlent les sources, les seeds, les vues et les marts : tests natifs (`unique`, `not_null`, `relationships`), macro `valeur_positive` et contrôles [dbt-expectations](https://github.com/metaplane/dbt-expectations) (volumétrie minimale, expression régulière des codes INSEE, bornes de population, de densité et de débit). Le moindre test en échec fait passer le flow Prefect en erreur et publie le détail dans un artefact Markdown.
+- La documentation statique générée par dbt est exposée sur http://docs.terradata.localhost.
 
 ```bash
-make dbt                              # dbt build dans le worker
-make dbt ARGS="test --select marts"   # n'importe quelle commande dbt
+make dbt                              # exécute dbt deps + dbt build dans le worker
+make dbt ARGS="test --select marts"   # passe des arguments spécifiques à dbt
 ```
 
-## Sécurité au niveau ligne (RLS)
+## Sécurité au niveau ligne (RLS) dans Superset
 
 ```bash
 make demo-rls
 ```
 
-Un seul dashboard **Mon territoire**, trois comptes Keycloak (`demo_perigueux`,
-`demo_bergerac`, `demo_sarlat`, groupe `territoires`) : la population, les communes et les
-débits affichés changent selon le compte. La règle Superset lit la table
-`rls.perimetre_utilisateur` **construite par dbt** : ajouter un droit = une ligne dans un
-seed, pas un clic dans Superset ([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
+Le tableau de bord **Mon territoire** est partagé entre trois comptes de démonstration (`demo_perigueux`, `demo_bergerac`, `demo_sarlat`, rattachés au groupe Keycloak `territoires`). Une règle RLS Superset filtre dynamiquement toutes les requêtes SQL sur la table `rls.perimetre_utilisateur` produite par dbt : l'ajout ou le retrait d'un périmètre se gère par une simple ligne dans le seed versionné, sans intervention manuelle dans l'interface Superset ([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
 
-Le dashboard admin **Territoire — vue d'ensemble** reste disponible sur le schéma `brut`.
-Les deux sont créés par `scripts/superset_provisionner.py` (API REST, idempotent).
+Un second tableau de bord global (`Territoire : vue d'ensemble`) reste réservé aux administrateurs. L'ensemble est créé de manière idempotente via l'API REST par `scripts/superset_provisionner.py`.
 
-## Identité unique : Keycloak + oauth2-proxy
+## Identité centralisée : Keycloak et oauth2-proxy
 
 ```bash
 make demo-sso
 ```
 
-Keycloak (realm `terradata`, importé au démarrage depuis un gabarit versionné) porte tous
-les comptes et deux groupes. Superset se connecte en OIDC et mappe les groupes sur ses rôles
-(`administrateurs` → Admin, `territoires` → Territoire). Les outils techniques (Prefect,
-Redpanda Console, Debezium, dbt docs, Marquez, dashboard Traefik) sont protégés par
-**oauth2-proxy** via un middleware Traefik : seul le groupe `administrateurs` passe
-([ADR 0008](docs/adr/0008-keycloak-identite.md)).
+Keycloak (realm `terradata` importé automatiquement depuis `services/keycloak/realm/terradata.template.json`) gère les utilisateurs et deux groupes : `administrateurs` et `territoires`.
 
-| Compte | Groupe | Accès |
+- Les applications compatibles OIDC (Superset, Grafana, Chainlit, OpenMetadata) délèguent directement l'authentification à Keycloak et associent les groupes à leurs rôles internes.
+- Les interfaces d'exploitation dépourvues d'OIDC natif (Prefect, Redpanda Console, Debezium, dbt docs, Marquez, Prometheus, Alertmanager, ntfy, Ollama, JupyterLab, MLflow, dashboard Traefik) sont placées derrière `oauth2-proxy` via le middleware Traefik `sso`, accessible au seul groupe `administrateurs` ([ADR 0008](docs/adr/0008-keycloak-identite.md)).
+
+| Compte | Groupe Keycloak | Périmètre |
 |---|---|---|
-| `admin` | `administrateurs` | tout : outils techniques + Superset (Admin) |
-| `demo_*` | `territoires` | Superset uniquement, données limitées à leur territoire |
+| `admin` | `administrateurs` | Toutes les interfaces techniques et Superset (rôle `Admin`) |
+| `demo_*` | `territoires` | Superset (rôle `Territoire` filtré par la RLS) et assistant Chainlit |
 
-## Lineage : Marquez + OpenLineage (profil `gouvernance`)
+## Lignage d'exécution et catalogue de données
 
-```bash
-make demo-lineage     # + ≈ 500 Mo de RAM : Marquez API + interface web
-```
-
-Les flows Prefect d'ingestion émettent un événement OpenLineage par run (API source → Parquet
-du lac → table `brut`) ; le flow de transformation passe par `dbt-ol`, qui publie un job par
-modèle et par test avec les colonnes. Le résultat se lit sur http://lineage.terradata.localhost
-(graphe interactif, SSO) ou avec `python scripts/afficher_lineage.py`. Sans le profil
-`gouvernance`, les flows s'exécutent à l'identique, sans émettre
-([ADR 0011](docs/adr/0011-dbt-docs-et-marquez.md)).
-
-## Catalogue : OpenMetadata (profil optionnel `catalogue`)
+### Marquez + OpenLineage (profil `gouvernance`)
 
 ```bash
-make demo-catalogue   # + ≈ 3,5 Go de RAM : OpenMetadata + OpenSearch ; à lancer avec core seul sur 16 Go
+make demo-lineage     # environ 500 Mo de RAM supplémentaires
 ```
 
-Pour les utilisateurs non développeurs : recherche plein texte, descriptions et tags
-hérités de dbt, résultats des tests de qualité et lineage modèle → modèle, sur
-http://catalogue.terradata.localhost (connexion Keycloak native : `admin` est administrateur,
-les comptes `territoires` lecteurs). L'ingestion
-tourne **sans Airflow** : un conteneur one-shot catalogue PostgreSQL (`brut`, `staging`,
-`marts`, `rls`) puis lit les artefacts dbt déjà produits par `make demo-donnees`. Si le profil
-`ml` tourne, il catalogue aussi les modèles du registre MLflow (algorithme, hyperparamètres,
-dernière version) : `prevision-debit` apparaît à côté des tables qu'il lit et produit. Marquez
-reste le lineage d'exécution, OpenMetadata le catalogue
-([ADR 0018](docs/adr/0018-openmetadata-profil-catalogue.md)).
+Les flows Prefect d'ingestion publient leurs entrées/sorties OpenLineage (API source, fichier Parquet S3, table `brut`), tandis que la transformation s'exécute via `dbt-ol` pour tracer chaque modèle, colonne et test. Le graphe de dépendances est consultable sur http://lineage.terradata.localhost ou en CLI via `python scripts/afficher_lineage.py`. Si le profil `gouvernance` est éteint, les flows s'exécutent normalement sans émettre d'événements ([ADR 0011](docs/adr/0011-dbt-docs-et-marquez.md)).
 
-## Qualité des données : dbt tests + dbt-expectations
-
-Aux tests dbt natifs (unicité, non-nullité, relations) s'ajoutent des tests
-[dbt-expectations](https://github.com/metaplane/dbt-expectations) sur les marts : volume
-minimal de lignes, format des codes INSEE, bornes de population, densité et débit. 62 tests
-au total, exécutés à chaque `transformation-dbt`.
-
-## Secrets partagés : sops + age
+### OpenMetadata (profil optionnel `catalogue`)
 
 ```bash
-make secrets-cles        # génère secrets/age.key (jamais versionnée)
-make secrets-chiffrer    # .env -> secrets/env.enc.env (versionnable, valeurs chiffrées)
-make secrets-dechiffrer  # sur un autre poste, avec la même clé
+make demo-catalogue   # environ 3,5 Go de RAM (OpenMetadata + OpenSearch)
 ```
 
-Le `.env` reste la source au démarrage ; sops sert à le partager et à le restaurer sans
-service de coffre-fort ([ADR 0012](docs/adr/0012-secrets-sops-age.md), [`secrets/README.md`](secrets/README.md)).
+Ce profil ajoute un portail de recherche plein texte, de glossaire métier et de suivi des tests sur http://catalogue.terradata.localhost (connexion OIDC Keycloak). L'alimentation s'effectue sans déployer Airflow : un conteneur ponctuel `openmetadata-ingestion` inspecte les schémas PostgreSQL (`brut`, `staging`, `marts`, `rls`), importe les artefacts dbt (`manifest.json`, `catalog.json`, `run_results.json`) et référence également les modèles MLflow lorsque le profil `ml` est actif. Marquez conserve le suivi des runs d'exécution et OpenMetadata la vue documentaire ([ADR 0018](docs/adr/0018-openmetadata-profil-catalogue.md)).
 
-## Temps réel : capteurs → Redpanda → Bytewax (profil `streaming`)
+## Partage chiffré des secrets : sops et age
 
 ```bash
-make demo-stream      # + ≈ 2,5 Go de RAM : Redpanda, Console, Debezium, Bytewax, simulateur
+make secrets-cles        # crée secrets/age.key (clé privée exclue de Git)
+make secrets-chiffrer    # chiffre .env vers secrets/env.enc.env
+make secrets-dechiffrer  # restaure .env à partir de secrets/env.enc.env
 ```
 
-Un **simulateur** rejoue les débits journaliers Hub'Eau comme des mesures capteur (une
-toutes les 2 s par station, bruit de 5 %, un pic ×4 injecté périodiquement) sur le topic
-`mesures.debit`. **Bytewax** maintient par station une fenêtre glissante de 15 minutes et
-signale tout écart supérieur à ±50 % :
+Docker Compose lit toujours le fichier `.env` local au démarrage ; `sops` et `age` permettent de versionner ou transmettre une copie chiffrée dont seuls les noms de variables restent en clair, sans administrer de serveur Vault ([ADR 0012](docs/adr/0012-secrets-sops-age.md), [`secrets/README.md`](secrets/README.md)).
 
+## Flux temps réel et capture de changements (profil `streaming`)
+
+### Capteurs vers Redpanda et Bytewax
+
+```bash
+make demo-stream      # environ 2,5 Go de RAM : Redpanda, Console, Debezium, Bytewax, simulateur
 ```
+
+Un simulateur rejoue les débits Hub'Eau sous forme de relevés capteurs sur le topic `mesures.debit` (un point toutes les 2 secondes par station, léger bruit aléatoire et injection périodique de pics). Un dataflow **Bytewax** calcule une moyenne glissante sur 15 minutes par station et isole tout écart supérieur à 50 % :
+
+```text
  mesures reçues (15 dernières minutes) | 384
  stations actives                      | 6
  anomalies détectées (total)           | 2
@@ -232,234 +184,130 @@ signale tout écart supérieur à ±50 % :
  05:38:55 | P248401001   | Le Céou à Saint-Cybranet |      558 |              140 | 297 %
 ```
 
-Chaque mesure enrichie va dans l'hypertable `brut.mesures_debit_temps_reel` ; les
-anomalies vont dans `brut.anomalies_debit` **et** sur le topic `anomalies.debit`
-(prêtes pour une alerte). La règle de détection (`streaming/detection.py`) est testée
-par `pytest` sans Kafka ni Bytewax. Topics, comptes et ACL : http://redpanda.terradata.localhost.
+Les mesures enrichies sont stockées dans l'hypertable `brut.mesures_debit_temps_reel`, et les anomalies sont à la fois écrites dans `brut.anomalies_debit` et publiées sur le topic `anomalies.debit`. La fonction de détection (`streaming/detection.py`) est couverte par des tests unitaires indépendants du broker.
 
-## Capture des changements (CDC) : Debezium → Prefect
+### CDC PostgreSQL avec Debezium
 
 ```bash
 make demo-cdc
 ```
 
-Un flow Prefect insère, modifie et supprime des lignes dans `operationnel.interventions`.
-**Debezium** lit le journal de réplication PostgreSQL (`pgoutput`, pas de polling) et publie
-chaque changement sur `cdc.operationnel.interventions` ; un second flow les historise dans
-`brut.interventions_evenements` (une ligne par événement, avec état avant/après) :
+Un premier flow applique des insertions, mises à jour et suppressions sur la table métier `operationnel.interventions`. **Debezium** lit le journal de réplication logique PostgreSQL (`pgoutput`) et diffuse chaque événement sur `cdc.operationnel.interventions`, qu'un second flow Prefect consolide dans `brut.interventions_evenements` avec l'état avant/après modification ([ADR 0002](docs/adr/0002-redpanda-et-usage-du-bus.md), [ADR 0016](docs/adr/0016-nifi-reporte.md)).
 
-```
-  operation  | evenements
- insertion   |          5
- mise_a_jour |          2
- suppression |          1
-```
-
-Pourquoi un bus, et pourquoi Redpanda : [ADR 0002](docs/adr/0002-redpanda-et-usage-du-bus.md).
-Pourquoi pas NiFi pour l'instant : [ADR 0016](docs/adr/0016-nifi-reporte.md).
-
-## Observabilité : Prometheus, Grafana, Loki, alertes (profil `observabilite`)
+## Observabilité : métriques, logs et alertes (profil `observabilite`)
 
 ```bash
-make demo-observabilite   # + ≈ 1 Go de RAM : Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters
+make demo-observabilite   # environ 1 Go de RAM : Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana
 ```
 
-- **Prometheus** collecte 11 cibles (Traefik, PostgreSQL via `postgres-exporter`, Prefect,
-  Keycloak, Grafana, Loki, Alloy, cAdvisor pour les conteneurs…) et évalue des règles
-  d'alerte : service indisponible, connexions PostgreSQL saturées, transactions longues,
-  deadlocks, conteneur proche de sa limite mémoire ou redémarrant en boucle, erreurs HTTP 5xx.
-- **Alertmanager** route les alertes vers **ntfy**, un serveur de notifications push
-  auto-hébergé (sujet `terradata`, consultable dans le navigateur ou l'application mobile).
-- **Alloy** lit les logs de tous les conteneurs du projet via le démon Docker, les étiquette
-  par service, **masque les secrets** et les envoie à **Loki** (rétention 7 jours).
-- **Grafana** s'ouvre avec le compte Keycloak (groupe `administrateurs` → rôle Admin, les
-  autres → Viewer) et provisionne cinq tableaux de bord : plateforme, PostgreSQL,
-  Prefect & dbt (lus directement dans la base Prefect et les `marts`), logs, et
-  **Prévisions de débit (ML)** : MAE glissante, biais par horizon, prévu contre observé par
-  station, version du modèle en production (lu dans `marts.prevision_debit_journalier`,
-  vide tant que le profil `ml` n'a pas produit de prévision).
+- **Prometheus** interroge 11 cibles (Traefik, PostgreSQL via `postgres-exporter`, Prefect, Keycloak, Grafana, Loki, Alloy, cAdvisor) et évalue les règles d'alerte : arrêt de service, saturation de connexions PostgreSQL, transactions bloquées, deadlocks, pression mémoire des conteneurs et erreurs HTTP 5xx.
+- **Alertmanager** achemine les notifications vers **ntfy** (sujet local `terradata`, consultable sur navigateur ou mobile).
+- **Alloy** collecte les journaux de tous les conteneurs du projet, applique un masquage automatique sur les secrets éventuels (`password=`, `token=`, URL de connexion) et les transmet à **Loki** (rétention locale de 7 jours, [ADR 0010](docs/adr/0010-loki-plutot-qu-elastic.md)).
+- **Grafana** provisionne cinq tableaux de bord : état de la plateforme, PostgreSQL, exécutions Prefect & dbt, explorateur de logs et suivi de dérive des prévisions ML.
 
-```
-Cibles Prometheus : 11/11 disponibles
-Alertes actives : 0
-Logs collectés par Alloy -> Loki (15 dernières minutes) :
-  prefect-worker   266 lignes
-  postgresql       829 lignes
-```
+## IA locale, RAG et serveurs MCP (profil `ia`)
 
-Pourquoi Loki et pas Elastic : [ADR 0010](docs/adr/0010-loki-plutot-qu-elastic.md).
-
-## IA locale : assistant documentaire et diagnostic d'incident (profil `ia`)
+### Recherche documentaire (RAG) et diagnostic d'incident
 
 ```bash
-make demo-ia              # + ≈ 5 Go de RAM : Ollama télécharge bge-m3 et qwen3:4b-instruct au 1er lancement
+make demo-ia              # environ 5 Go de RAM ; télécharge bge-m3 et qwen3:4b-instruct au 1er lancement
 make demo-ia QUESTION="Comment les secrets sont-ils partagés ?"
+make demo-incident        # simule une anomalie -> échec dbt -> diagnostic RAG -> alerte -> remise en état
 ```
 
-Le flow `indexer-documentation` découpe `docs/` et ce README en chunks, les vectorise avec
-`bge-m3` et les range dans `rag.documents` (pgvector, index HNSW). Le flow
-`question-documentation` retrouve les cinq extraits les plus proches et fait répondre
-`qwen3:4b-instruct` **en citant ses sources** — entièrement sur CPU, sans clé d'API, sans
-donnée qui sorte du poste.
+Le flow `indexer-documentation` découpe `docs/` et ce `README.md` en segments, calcule leurs vecteurs avec `bge-m3` via Ollama et les indexe dans `rag.documents` (`pgvector`, index HNSW). Le flow `question-documentation` extrait les passages les plus proches et génère une réponse sourcée avec `qwen3:4b-instruct`, intégralement sur CPU et hors ligne ([ADR 0009](docs/adr/0009-ia-locale-cpu.md)).
+
+Lorsqu'un flow Prefect échoue, un hook `on_failure` déclenche `diagnostic-incident` : les lignes d'erreur du run sont croisées avec la documentation pour produire un artefact Markdown de diagnostic dans Prefect et pousser une alerte critique vers Alertmanager et `ntfy`.
+
+### Assistant conversationnel et architecture MCP
 
 ```bash
-make demo-incident        # provoque une donnée invalide -> dbt échoue -> diagnostic IA -> alerte -> réparation
-```
-
-Quand un flow Prefect échoue, un hook `on_failure` lance `diagnostic-incident` : il lit les
-logs du run, interroge la documentation et publie un **artefact** avec la cause probable et
-les actions à mener, puis pousse une alerte `FlowPrefectEnEchec` (critique) vers
-Alertmanager → ntfy. Sans le profil `ia`, le hook se contente de l'alerte.
-
-Pourquoi des modèles locaux CPU : [ADR 0009](docs/adr/0009-ia-locale-cpu.md).
-
-## Assistant conversationnel : parler à la plateforme via MCP (profil `ia`)
-
-```bash
-make demo-assistant                                   # démarre mcp + assistant, pose une question en CLI
+make demo-assistant
 make demo-assistant QUESTION="Le dernier build dbt est-il passé ?"
 ```
 
-Puis ouvrez http://assistant.terradata.localhost (connexion Keycloak : `admin` ou
-`demo_perigueux`) et demandez par exemple :
+L'interface Chainlit (http://assistant.terradata.localhost) dialogue avec un service ASGI interne `mcp` qui regroupe **9 serveurs FastMCP** (43 outils au total) : **8 serveurs exposés à l'assistant conversationnel** (32 outils, dont 31 en lecture seule) et **1 serveur dédié aux agents de construction** (11 outils confinés au dossier `propositions/`).
 
-- « Quelles sont les 5 communes les plus peuplées et dans quelle intercommunalité ? »
-  → l'assistant liste les tables de `marts`, en décrit deux, écrit le `SELECT`, répond
-  avec les chiffres exacts ;
-- « Que fait le modèle `dim_commune` ? » → colonnes, tests, parents/enfants, lien dbt docs ;
-- « Quelles sont les dernières exécutions Prefect ? » → états, durées, liens vers l'UI ;
-- « Relance la transformation dbt » → **demande de confirmation** avant de lancer.
+| Serveur MCP | Outils | Portée et garde-fous |
+|---|---|---|
+| `postgresql` | 3 | Exploration et requêtes `SELECT` uniques sur `marts` (rôle lecture seule, timeout 15 s, max 100 lignes) |
+| `dbt` | 4 | Lecture des artefacts `manifest.json`, `catalog.json` et `run_results.json` |
+| `prefect` | 4 | Consultation des déploiements, runs et logs ; `lancer_deploiement` limité à une liste blanche avec confirmation |
+| `superset` | 4 | Inventaire des dashboards, datasets et recherche des tableaux utilisant une table donnée |
+| `catalogue` | 5 | Recherche, fiches descriptives, glossaire et lignage amont/aval sur 3 niveaux (OpenMetadata ou repli Marquez) |
+| `observabilite` | 4 | Alertes actives Alertmanager, cibles Prometheus en défaut, métriques PromQL résumées et logs Loki |
+| `acces` | 3 | Groupes Keycloak (`view-users`), membres et visibilité effective des dashboards avec règles RLS |
+| `modeles` | 5 | Consultation du registre MLflow, scores de validation, raisons de promotion et comparaison de runs |
+| `construction` | 11 | Inspection de sources, validation Pydantic/AST/`sqlglot` et génération de fichiers sous `propositions/<sujet>/` |
 
-Quatre **serveurs MCP** maison (Model Context Protocol) exposent 15 outils dans un seul
-service interne `mcp` : PostgreSQL (lecture seule sur `marts`, `SELECT` unique, 100 lignes
-max), dbt (artefacts `manifest`/`run_results`/`catalog`), Prefect (déploiements,
-exécutions, logs, lancement sur liste blanche) et Superset (tableaux de bord, jeux de
-données). L'interface **Chainlit** montre chaque appel d'outil comme une étape repliable ;
-le modèle `qwen3:4b-instruct` tourne sur CPU via Ollama. La boucle d'agent (150 lignes,
-sans framework) est testée avec un faux modèle.
-
-Pourquoi MCP + Chainlit, et quelles limites : [ADR 0017](docs/adr/0017-agent-mcp-chainlit.md).
-
-### Impact et incident : l'assistant lit aussi le catalogue, la supervision et les droits
+Pour l'analyse d'impact et le diagnostic opérationnel, deux scripts déterministes permettent d'interroger ces mêmes serveurs MCP sans passer par le LLM ([ADR 0017](docs/adr/0017-agent-mcp-chainlit.md), [ADR 0020](docs/adr/0020-assistant-augmente.md)) :
 
 ```bash
-make demo-impact                                      # « si je change marts.dim_commune, quels dashboards, qui prévenir ? »
-make demo-impact TABLE=marts.fait_intervention
-make demo-incident DIAGNOSTIC=1                       # + alertes, cibles Prometheus, dernier échec Prefect, logs Loki
+make demo-impact                         # impact d'une modification de marts.dim_commune (tables, dashboards, groupes)
+make demo-impact TABLE=marts.fct_debit_journalier
+make demo-incident DIAGNOSTIC=1          # croise alertes, cibles Prometheus, dernier échec Prefect et logs Loki
 ```
 
-Trois serveurs MCP de **lecture** s'ajoutent quand les profils correspondants tournent :
-`catalogue` (OpenMetadata, repli Marquez : recherche, fiche, lignage amont/aval, glossaire),
-`observabilite` (Alertmanager, Prometheus, Loki : alertes, cibles, métrique PromQL, logs d'un
-service) et `acces` (Keycloak via un compte de service `view-users` : groupes d'un login,
-membres d'un groupe, **qui voit** un tableau de bord et avec quelle règle RLS). Les deux
-parcours ci-dessus sont **déterministes** (`assistant/impact.py`, `assistant/incident.py`) :
-ils servent de référence pour juger la réponse du modèle à la même question posée dans Chainlit.
-Les agents de construction en profitent : `inspecter_source` signale une table ou un dataset
-déjà existant. [ADR 0020](docs/adr/0020-assistant-augmente.md).
-
-Un quatrième serveur de lecture, `modeles`, s'ajoute avec le profil `ml` : registre MLflow
-(`lister_modeles`, `decrire_modele` avec alias, scores et raison de promotion de chaque version,
-`detail_entrainement`, `comparer_versions` avec l'écart de chaque métrique et les paramètres qui
-diffèrent, `derniers_entrainements`). « Quel modèle est en production et pourquoi ? » se répond
-sans ouvrir MLflow ; entraîner ou promouvoir reste réservé aux flows Prefect
-([ADR 0024](docs/adr/0024-mlflow-profil-ml.md)).
-
-## Construire un pipeline en une phrase : agents de construction (profil `ia`)
+### Agents de construction de pipelines
 
 ```bash
-make demo-construire                                  # démarre le profil ia, puis les agents proposent un pipeline Hub'Eau
+make demo-construire
 make construire SUJET=qualite_eau_potable \
      URL=https://hubeau.eaufrance.fr/api/v1/qualite_eau_potable/resultats_dis \
      PARAMS=code_departement=24 DESCRIPTION="Analyses de l'eau distribuée"
-make construire-revoir SUJET=qualite_eau_potable      # rapport, destinations, code, dashboard
-make construire-appliquer SUJET=qualite_eau_potable   # branche agent/…, prefect deploy, ingestion, dbt build, Superset
-make construire-rejeter SUJET=qualite_eau_potable     # ou on jette
+make construire-revoir SUJET=qualite_eau_potable      # inspection du rapport et des fichiers générés
+make construire-appliquer SUJET=qualite_eau_potable   # création de la branche agent/<sujet> et déploiement
+make construire-rejeter SUJET=qualite_eau_potable     # suppression de la proposition
 ```
 
-Trois **agents** spécialisés — ingestion, modélisation, restitution — enchaînés par un chef de
-projet (du Python, pas un modèle) produisent dans `propositions/<sujet>/` un flow Prefect, un
-`stg_` et un `fct_`/`dim_` dbt avec `schema.yml` et tests, une spécification de dashboard
-Superset (RLS si un code INSEE est détecté) et un `RAPPORT.md`. Le modèle n'écrit **pas de
-code** : il inspecte la source, corrige un **contrat de données** (`contrat.yml`), et le code
-est instancié depuis des gabarits qui portent les conventions du projet. Chaque fichier est
-validé à blanc (AST Python sur liste blanche, SQL par sqlglot, colonnes du dashboard) et
-**rien n'est exécuté** tant qu'un humain n'a pas lancé `construire-appliquer`. Le même parcours
-est disponible dans Chainlit avec `/construire <sujet> <url> [cle=valeur] [description]`, et
-`make construire-evaluer` rejoue trois sources de référence avec et sans modèle.
+Un coordinateur Python (`assistant/construction/chef_de_projet.py`) orchestre trois agents spécialisés (ingestion, modélisation, restitution). L'outil `inspecter_source` télécharge un échantillon et vérifie d'abord dans PostgreSQL et Marquez si le jeu de données existe déjà ; le modèle complète ensuite un contrat de données (`contrat.yml`), à partir duquel des gabarits déterministes génèrent le flow Prefect, les modèles et tests dbt ainsi que la définition du dashboard Superset.
 
-Décisions et limites (ce que les gabarits couvrent, ce qu'ils ne couvrent pas) :
-[ADR 0019](docs/adr/0019-agents-de-construction.md).
+Chaque fichier généré est validé statiquement (AST Python sur liste blanche de modules, syntaxe PostgreSQL via `sqlglot`, schéma du dashboard) et écrit uniquement dans `propositions/<sujet>/`. Aucune modification n'est appliquée au dépôt ni exécutée tant qu'un opérateur ne lance pas `make construire-appliquer` ([ADR 0019](docs/adr/0019-agents-de-construction.md)). La commande `/construire` offre le même flux depuis Chainlit, et `make construire-evaluer` mesure la génération sur trois sources de référence.
 
-## Explorer avant d'industrialiser : atelier JupyterLab (profil `atelier`)
+## Atelier d'exploration JupyterLab (profil `atelier`)
 
 ```bash
-make atelier            # démarre le profil atelier (+ ≈ 1 Go de RAM), affiche l'URL et les droits
-make atelier-executer   # exécute les trois carnets de référence dans le conteneur (comme la CI)
-make atelier-hook       # active une fois le filtre git nbstripout après le clone
+make atelier            # démarre JupyterLab (+ ~1 Go de RAM) derrière le SSO administrateurs
+make atelier-executer   # exécute les 3 carnets de référence en conteneur (identique à la CI)
+make atelier-hook       # active le filtre Git nbstripout sur le clone local
 ```
 
-http://jupyter.terradata.localhost (SSO, groupe `administrateurs`) ouvre un JupyterLab déjà
-connecté : DuckDB avec `httpfs` sur la zone brute S3, Polars, SQLAlchemy vers `analytic` avec
-le rôle **`atelier` en lecture seule** (un `INSERT` est refusé par PostgreSQL), client Ollama.
-Trois carnets dans `notebooks/` montrent le parcours attendu :
+Accessible sur http://jupyter.terradata.localhost, l'atelier dispose de DuckDB (`httpfs` vers RustFS), Polars, du client Ollama et d'un accès SQLAlchemy à la base `analytic` via le rôle PostgreSQL `atelier` restreint à `SELECT`.
 
-| Carnet | Question | Ce qu'il produit |
-|---|---|---|
-| `01_explorer_une_source` | à quoi ressemble cette source open data ? | profil des colonnes, clé candidate, brouillon de `contrat.yml` pour les agents de construction |
-| `02_zone_brute_duckdb` | la zone brute S3 et `brut.*` racontent-ils la même chose ? | inventaire des Parquet, comparaison des volumes et des top-N |
-| `03_prompt_rag` | le RAG retrouve-t-il le bon passage ? | rappel@3 sur un jeu de questions, réponse citée, question piège refusée |
+| Carnet | Usage opérationnel |
+|---|---|
+| `01_explorer_une_source` | Profiler une API open data (types, valeurs nulles, clés candidates) et produire une ébauche de `contrat.yml` |
+| `02_zone_brute_duckdb` | Inventorier les partitions Parquet sur S3 et contrôler leur cohérence avec les tables `brut.*` |
+| `03_prompt_rag` | Évaluer le `rappel@3` de la recherche vectorielle `pgvector` et comparer le comportement des consignes système |
 
-Règle du projet : **le notebook est un brouillon, jamais un pipeline**. Aucun carnet n'est
-planifié ni appelé par Prefect (un test CI l'interdit), les sorties ne sont jamais commitées
-(filtre git `nbstripout`), et le résultat d'un carnet est un artefact — contrat, constat,
-mesure — qui devient ensuite un flow ou un modèle dbt. Les carnets sont exécutés en CI comme
-des tests. Pourquoi pas JupyterHub ni papermill :
-[ADR 0021](docs/adr/0021-atelier-exploration.md).
+Les carnets ne sont jamais appelés par Prefect (règle vérifiée par `tests/test_atelier.py`) et leurs sorties sont purgées automatiquement à l'indexation Git par `nbstripout` ([ADR 0021](docs/adr/0021-atelier-exploration.md)).
 
 ## Apprentissage automatique : MLflow (profil `ml`)
 
 ```bash
-make ml                 # démarre MLflow (+ ≈ 0,8 Go de RAM), affiche l'URL et les droits
+make ml                 # démarre le serveur MLflow (+ ~0,8 Go de RAM)
 ```
 
-http://mlflow.terradata.localhost (SSO, groupe `administrateurs`) ouvre le suivi des
-entraînements et le registre des modèles. Métadonnées dans la base `mlflow` de l'instance
-PostgreSQL, artefacts dans le bucket S3 `mlflow` de RustFS, servis par le serveur lui-même :
-un client n'a besoin que de `MLFLOW_TRACKING_URI=http://mlflow:5000`, jamais des clés S3.
+Le serveur MLflow (http://mlflow.terradata.localhost, groupe `administrateurs`) enregistre les paramètres et métriques dans la base dédiée `mlflow` et stocke les modèles sérialisés dans le bucket S3 `mlflow` sur RustFS en mode proxy (`--serve-artifacts`, ce qui évite d'exposer les clés S3 aux clients).
 
-Règle du projet : **un modèle s'entraîne dans un flow Prefect, jamais dans un notebook**. Le
-notebook explore et journalise des essais (expérience `brouillons`) ; le flow
-`entrainer-<domaine>` lit `marts`, entraîne, journalise, et promeut la version par l'alias
-`production` si elle bat la précédente (ou, pour la première, la prévision naïve) ; le flow
-`predire-<domaine>` charge l'alias et écrit `brut.prevision_<domaine>`, que dbt type, teste et
-expose en `marts.prevision_<domaine>_journalier` pour Superset. Pourquoi MLflow et pas une API
-d'inférence ni Kubeflow : [ADR 0024](docs/adr/0024-mlflow-profil-ml.md).
-
-Premier domaine : la prévision de débit à J+7 par station (`flows/ml/`).
+L'entraînement et la prédiction sont exécutés par des flows Prefect ([ADR 0024](docs/adr/0024-mlflow-profil-ml.md)), illustrés sur la prévision de débit à J+7 par station (`flows/ml/`) :
 
 ```bash
-docker exec terradata-prefect-worker prefect deployment run entrainer-debit/demo --watch   # modèle prevision-debit, promu si meilleur
-docker exec terradata-prefect-worker prefect deployment run predire-debit/demo --watch     # 1 prévision par station → brut.prevision_debit
-make dbt                                                                                   # → marts.prevision_debit_journalier (+ tests)
+docker exec terradata-prefect-worker prefect deployment run entrainer-debit/demo --watch
+docker exec terradata-prefect-worker prefect deployment run predire-debit/demo --watch
+make dbt
 ```
 
-Le second flow refuse de tourner tant qu'aucune version ne porte l'alias `production` : pas de
-prévision sans modèle validé. Dans MLflow, chaque entraînement garde ses paramètres, sa MAE en
-m³/s contre la persistance et la raison de la promotion (tag `raison_promotion`).
+- `entrainer-debit` entraîne un modèle `HistGradientBoostingRegressor` sur les variations relatives de débit, journalise le run dans MLflow et n'attribue l'alias `production` que si la MAE sur le jeu de validation temporel améliore celle du modèle en place (ou celle de la persistance au premier entraînement).
+- `predire-debit` refuse de s'exécuter en l'absence d'alias `production` ; il écrit ses prévisions dans `brut.prevision_debit`, puis dbt type, teste et publie `marts.prevision_debit_journalier`.
+- Dès que les observations réelles arrivent, le tableau de bord Grafana « Prévisions de débit (ML) » affiche la MAE glissante sur 30 jours et le biais par horizon afin de suivre une éventuelle dérive.
 
-La qualité **après coup** se lit dans Grafana (profil `observabilite`, tableau de bord
-« Prévisions de débit (ML) ») : dès qu'une observation arrive pour une date prévue, le mart
-calcule l'écart, et le tableau de bord affiche la MAE glissante sur 30 jours et le biais par
-horizon. Une MAE qui remonte durablement au-dessus de celle de l'entraînement signale une dérive :
-on relance `entrainer-debit`, qui ne promeut que s'il fait mieux.
+## Vue d'ensemble de l'architecture
 
-## Architecture
-
-```
+```text
                    ┌──────────────── Traefik (:80) + oauth2-proxy (SSO) ───────────────────┐
-                   │ auth.*  superset.*  prefect.*  docs.*  lineage.*  rustfs.*  s3.*  redpanda.* │
-                   └───┬────────┬───────────┬──────────────────┬──────────────┬────────────────┘
+                   │ auth.*  superset.*  prefect.*  docs.*  lineage.*  rustfs.*  s3.*  ... │
+                   └───┬────────┬───────────┬──────────────────┬──────────────┬────────────┘
                        │        │           │                  │              │
   ┌──────────┐   ┌─────▼────┐ ┌─▼──────────┐ ┌─▼────────────┐  ┌──▼───────┐  ┌───▼────────┐  ┌───────────┐
   │ Keycloak │◄──┤ Superset │ │  Marquez   │ │   Prefect    │  │  RustFS  │  │  Redpanda  │◄─┤ Simulateur│
@@ -473,158 +321,117 @@ on relance `entrainer-debit`, qui ne promeut que s'il fait mieux.
                        │                         │                              │ CDC pgoutput│  │ fenêtres │
                  ┌─────▼─────────────────────────▼────────────────────────────────▼────────────┐  │ anomalies│
                  │  PostgreSQL 16 · TimescaleDB · PostGIS · pgvector                            │◄─┤          │
-                 │  analytic : brut → staging → marts · rls · rag · operationnel                │  └──────────┘
-                 │  + bases prefect · superset · keycloak · marquez · grafana                   │
+                 │  analytic : brut ─► staging ─► marts · rls · rag · operationnel              │  └──────────┘
+                 │  + bases dédiées : prefect · superset · keycloak · marquez · grafana · ...   │
                  └──────────────────────────────────────────────────────────────────────────────┘
 
   Observabilité (profil observabilite)              IA locale (profil ia)
   ┌──────────────────────────────────────────┐     ┌──────────────────────────────────────┐
-  │ Alloy → Loki (logs)   exporters → Prometheus │ │ Ollama (bge-m3 + qwen3:4b-instruct) │
-  │ Prometheus → Alertmanager → ntfy (+ Prefect) │ │ flows/ia : RAG sur docs/ (pgvector), │
-  │ Grafana (SSO) : métriques + logs + alertes   │ │ diagnostic d'incident Prefect         │
-  └──────────────────────────────────────────┘     │ assistant.* : Chainlit (OIDC) ──► mcp │
-  │   9 serveurs MCP : postgresql · dbt · │
-  │   prefect · superset · catalogue ·    │
-  │   observabilite · acces · modeles ·   │
-  │   construction (43 outils)            │
-  └──────────────────────────────────────┘
+  │ Alloy ─► Loki (logs)  exporters ─► Prom. │     │ Ollama (bge-m3 + qwen3:4b-instruct)  │
+  │ Prometheus ─► Alertmanager ─► ntfy       │     │ flows/ia : RAG pgvector + diagnostic │
+  │ Grafana (OIDC) : métriques, logs, ML     │     │ assistant.* : Chainlit (OIDC) ──► mcp│
+  └──────────────────────────────────────────┘     │   9 serveurs MCP (43 outils)         │
+                                                   └──────────────────────────────────────┘
 
-  Atelier (profil atelier) : JupyterLab (SSO) ── rôle `atelier` lecture seule ──► analytic · S3 (DuckDB) · Ollama
-  ML (profil ml)           : MLflow (SSO) ◄── worker Prefect (entraîner, prédire) · JupyterLab (essais) ──► base `mlflow` · S3 `mlflow`
+  Catalogue (profil catalogue) : OpenMetadata + OpenSearch (OIDC) ◄── PostgreSQL · artefacts dbt · MLflow
+  Atelier   (profil atelier)   : JupyterLab (SSO) ── rôle atelier lecture seule ──► analytic · S3 · Ollama
+  ML        (profil ml)        : MLflow (SSO) ◄── flows Prefect (entraîner, prédire) ──► base mlflow · S3 mlflow
 ```
 
-Profils Compose : `core` (socle, RustFS, Keycloak et oauth2-proxy inclus), `streaming`
-(Redpanda, Console, Debezium, Bytewax, simulateur), `gouvernance` (Marquez),
-`observabilite` (Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana, exporters), `ia`
-(Ollama, serveurs MCP, assistant Chainlit), `catalogue` (OpenMetadata, OpenSearch),
-`atelier` (JupyterLab) et `ml` (MLflow). Chaque
-profil est optionnel : les flows
-détectent l'absence de Marquez, d'Ollama ou d'Alertmanager et continuent sans eux. Les
-étapes suivantes sont décrites dans la [feuille de route](docs/feuille-de-route.md).
+Chaque profil optionnel (`streaming`, `gouvernance`, `observabilite`, `ia`, `catalogue`, `atelier`, `ml`) peut être démarré indépendamment autour du socle `core` ; les flows détectent l'absence de Marquez, d'Ollama ou d'Alertmanager et poursuivent leur exécution sans erreur bloquante.
 
-### Principes
+### Principes directeurs
 
-1. **Un rôle par outil**, pas de doublon.
-2. **Compose + Makefile**, pas d'orchestrateur ; la haute disponibilité future vient des
-   services eux-mêmes (réplication PostgreSQL, Raft Redpanda) — voir [ADR 0001](docs/adr/0001-compose-plutot-que-kubernetes.md).
-3. **Une instance PostgreSQL**, une base et un utilisateur par service, moindre
-   privilège — voir [ADR 0013](docs/adr/0013-instance-postgresql-unique.md).
-4. **Un `compose.yml` par service**, assemblés par `include` — voir [ADR 0014](docs/adr/0014-compose-include-par-service.md).
-5. **Zéro secret versionné** : `.env` généré localement, partageable chiffré avec sops/age.
-6. **Une identité** : Keycloak pour tous, oauth2-proxy devant ce qui ne sait pas parler OIDC.
-7. **Tout est vérifiable** : healthchecks Docker, `make sante`, flow de vérification, CI.
+1. Un seul outil par responsabilité fonctionnelle.
+2. Déploiement déclaratif par Docker Compose (`include` d'un fichier par service, [ADR 0014](docs/adr/0014-compose-include-par-service.md)) et pilotage par `Makefile` ([ADR 0001](docs/adr/0001-compose-plutot-que-kubernetes.md)).
+3. Une instance PostgreSQL unique mutualisant les extensions analytiques, avec une base et un compte dédié par service ([ADR 0013](docs/adr/0013-instance-postgresql-unique.md)).
+4. Aucun secret en clair dans Git ; génération automatique locale et chiffrement `sops` + `age`.
+5. Authentification centralisée sur Keycloak (OIDC direct ou délégation `oauth2-proxy`).
+6. Vérifiabilité systématique : `healthcheck` sur les conteneurs, `make sante`, tests unitaires `pytest`, analyse statique `ruff` et intégration continue.
 
-## Structure du dépôt
+## Organisation du dépôt
 
-```
+```text
 terradata/
-├── docker-compose.yml        # racine : include des services + réseau partagé
-├── Makefile                  # demo-light, demo-donnees, demo-rls, demo-sso, demo-lineage, demo-stream, …
-├── .env.example              # toutes les variables, aucune valeur secrète
-├── .sops.yaml                # destinataires age pour secrets/
-├── services/
-│   ├── traefik/compose.yml
-│   ├── postgresql/{compose.yml, init/01_creer_bases.sh}
-│   ├── keycloak/{compose.yml, realm/terradata.template.json, realm/preparer_realm.py}
-│   ├── oauth2-proxy/compose.yml                               # middleware Traefik `sso`
-│   ├── prefect/{compose.yml, Dockerfile, requirements.txt}   # worker = Polars + dbt + OpenLineage
-│   ├── superset/{compose.yml, Dockerfile, config/superset_config.py}
-│   ├── dbt-docs/{compose.yml, default.conf}                   # nginx pour dbt docs
-│   ├── marquez/{compose.yml, marquez.yml}                     # lineage (profil gouvernance)
-│   ├── rustfs/compose.yml                                     # zone brute S3
-│   ├── redpanda/{compose.yml, config/, initialiser.sh}        # bus, topics, comptes, ACL
-│   ├── debezium/{compose.yml, connecteur-interventions.json}  # CDC PostgreSQL → Redpanda
-│   ├── streaming/{compose.yml, Dockerfile, requirements.txt}  # image Bytewax + simulateur
-│   ├── prometheus/{compose.yml, prometheus.yml, regles/}      # métriques + exporters + règles d'alerte
-│   ├── alertmanager/{compose.yml, alertmanager.yml}           # routage des alertes → ntfy + Prefect
-│   ├── loki/ · alloy/                                         # logs centralisés, collecte Docker + masquage
-│   ├── grafana/{compose.yml, provisioning/}                   # dashboards + datasources, SSO Keycloak
-│   ├── ollama/compose.yml                                     # LLM et embeddings locaux (CPU)
-│   ├── assistant/{compose.yml, Dockerfile, requirements.txt}  # image commune aux services mcp et assistant
-│   ├── openmetadata/{compose.yml, catalogue/ingerer.py}       # catalogue (profil catalogue), ingestion sans Airflow
-│   ├── jupyter/{compose.yml, Dockerfile}                      # atelier d'exploration (profil atelier), SSO, lecture seule
-│   └── mlflow/{compose.yml, Dockerfile, demarrer.py}          # suivi des entraînements et registre de modèles (profil ml), SSO
-├── notebooks/                # carnets de référence (01 source, 02 zone brute DuckDB, 03 prompt RAG), sorties nettoyées ; brouillons/ ignoré
-├── assistant/                # agent conversationnel : client_mcp, modele (Ollama), agent (boucle), application (Chainlit), cli, impact, incident
-│   ├── serveurs_mcp/         # serveur.py (Starlette) + postgresql, dbt, prefect, superset, catalogue, observabilite, acces, construction
-│   └── construction/         # agents de construction : contrat, inspection, gabarits, validations, chef de projet
-├── propositions/             # sorties des agents (ignoré par git), appliquées par scripts/construire_appliquer.py
-├── evaluation/sources.yml    # sources rejouées par make construire-evaluer
+├── docker-compose.yml        # assemblage par include des services + réseau partagé
+├── Makefile                  # point d'entrée unique des démonstrations et contrôles
+├── .env.example              # catalogue des variables d'environnement (sans secret)
+├── .sops.yaml                # règle de chiffrement age pour secrets/*.enc.*
+├── AGENTS.md                 # conventions techniques du dépôt
+├── services/                 # un sous-dossier par service (compose.yml, Dockerfile, config)
+│   ├── traefik/ · keycloak/ · oauth2-proxy/
+│   ├── postgresql/           # image timescaledb-ha + script init/01_creer_bases.sh
+│   ├── prefect/ · superset/ · dbt-docs/ · rustfs/
+│   ├── redpanda/ · debezium/ · streaming/
+│   ├── marquez/ · openmetadata/
+│   ├── prometheus/ · alertmanager/ · loki/ · alloy/ · grafana/
+│   └── ollama/ · assistant/ · jupyter/ · mlflow/
 ├── dbt/                      # projet dbt : models/{staging,marts,rls}, seeds, macros, packages.yml
-├── flows/                    # flows Prefect + prefect.yaml (déploiements)
-│   ├── outils/               # téléchargement avec cache, PostgreSQL, zone brute S3, Kafka, lineage, incident
-│   ├── ingestion/            # communes, adresses, hydrométrie, complète
-│   ├── cdc/                  # simulation d'interventions, consommation des événements Debezium
-│   ├── ia/                   # client Ollama, indexation RAG, assistant documentaire, diagnostic d'incident
-│   ├── ml/                   # caractéristiques (fonctions pures testées), entrainer-debit, predire-debit (MLflow)
-│   └── transformation/       # dbt build (via dbt-ol) + docs, rapport en artefact Prefect
-├── streaming/                # simulateur IoT et dataflow Bytewax (detection.py testé sans Bytewax)
-├── secrets/                  # README + .env chiffré par sops (clé age jamais versionnée)
-├── donnees/cache/            # fichiers téléchargés (ignoré par git)
-├── scripts/                  # outillage Python du Makefile (stdlib uniquement)
-├── docs/adr/                 # Architecture Decision Records
-├── tests/                    # tests pytest des scripts et des flows
-└── .github/workflows/ci.yml
+├── flows/                    # flows Prefect + déploiements flows/prefect.yaml
+│   ├── outils/               # cache HTTP, chargement Polars/ADBC, S3/DuckDB, Kafka, OpenLineage, alertes
+│   ├── ingestion/            # communes, adresses BAN, hydrométrie Hub'Eau, orchestration complète
+│   ├── cdc/                  # simulation sur operationnel.interventions et consommation Debezium
+│   ├── ia/                   # client Ollama, indexation pgvector, RAG et diagnostic d'échec
+│   ├── ml/                   # caractéristiques temporelles, entraînement et prédiction MLflow
+│   └── transformation/       # exécution dbt-ol / dbt build et publication du rapport
+├── streaming/                # simulateur de débits et détection d'anomalies Bytewax
+├── assistant/                # boucle d'agent, interface Chainlit, CLI, parcours impact/incident
+│   ├── serveurs_mcp/         # application ASGI regroupant les 9 serveurs FastMCP
+│   └── construction/         # contrat Pydantic, inspection HTTP, gabarits, validations, coordinateur
+├── notebooks/                # 3 carnets d'exploitation (sorties nettoyées via nbstripout)
+├── evaluation/sources.yml    # sources open data utilisées par make construire-evaluer
+├── secrets/                  # documentation et éventuel fichier env.enc.env chiffré
+├── scripts/                  # utilitaires Python du Makefile (bibliothèque standard)
+├── docs/                     # feuille de route et Architecture Decision Records (docs/adr/)
+└── tests/                    # suite de tests pytest (hors Docker)
 ```
 
-## Commandes utiles
+## Aide-mémoire des commandes `make`
 
 ```bash
-make aide          # liste des cibles
-make demo-donnees  # ingestion open data → dbt → dashboards Superset
-make demo-rls      # comptes de démonstration RLS
-make demo-sso      # comptes Keycloak et périmètre d'accès de chacun
-make demo-lac      # zone brute S3 : listing + requête DuckDB sur les Parquet
-make demo-lineage  # profil gouvernance : Marquez, rejeu ingestion + dbt-ol, affichage du lineage
-make demo-stream   # profil streaming : Redpanda, Debezium, Bytewax, simulateur
-make demo-cdc      # scénario CDC : modifications → Debezium → Prefect → brut
-make demo-observabilite  # profil observabilite : cibles Prometheus, alertes, logs Loki, Grafana
-make demo-ia       # profil ia : indexation de docs/ puis question à l'assistant documentaire
-make demo-assistant # profil ia : serveurs MCP + Chainlit, question à l'agent en CLI (QUESTION="…")
-make demo-incident # flow cassé volontairement → alerte → diagnostic par le LLM → réparation (DIAGNOSTIC=1 : + outils MCP)
-make demo-impact   # profils gouvernance + ia : lignage aval → dashboards → personnes à prévenir (TABLE=marts.…)
-make demo-catalogue # profil catalogue : OpenMetadata, ingestion PostgreSQL + dbt (+ modèles MLflow si profil ml), résumé du catalogue
-make demo-construire # profil ia : les agents proposent un pipeline complet (SUJET= URL= PARAMS= avec make construire)
-make construire-revoir / construire-appliquer / construire-rejeter SUJET=…   # relecture humaine puis application
-make atelier       # profil atelier : JupyterLab (SSO) ; atelier-executer rejoue les carnets, atelier-hook active nbstripout
-make ml            # profil ml : MLflow (SSO), suivi des entraînements et registre de modèles
-make sante PROFILS="core streaming gouvernance observabilite ia catalogue atelier ml"
-make dbt ARGS=...  # commande dbt dans le worker
-make secrets-chiffrer / secrets-dechiffrer   # .env <-> secrets/env.enc.env (sops + age)
-make ps            # état et santé des conteneurs
+make aide                     # liste toutes les cibles disponibles
+make demo-light               # génère .env si absent, démarre le profil core et vérifie la santé
+make demo-donnees             # ingestion open data -> dbt build -> provisionnement Superset
+make demo-rls                 # rappelle les comptes territoriaux et le fonctionnement de la RLS
+make demo-sso                 # affiche les accès Keycloak et la couverture OIDC / oauth2-proxy
+make demo-lac                 # inventaire S3 RustFS et requêtes DuckDB sur les Parquet
+make demo-lineage             # profil gouvernance : Marquez + exécution tracée OpenLineage
+make demo-catalogue           # profil catalogue : OpenMetadata + ingestion PostgreSQL/dbt/MLflow
+make demo-stream              # profil streaming : Redpanda, Debezium, Bytewax et simulateur
+make demo-cdc                 # scénario complet CDC PostgreSQL -> Debezium -> Prefect
+make demo-observabilite       # profil observabilite : Prometheus, Alertmanager, ntfy, Loki, Grafana
+make demo-ia                  # profil ia : indexation RAG de la doc puis question (QUESTION="...")
+make demo-assistant           # profil ia : serveurs MCP + Chainlit + question en CLI
+make demo-incident            # panne simulée -> diagnostic RAG -> alerte (DIAGNOSTIC=1 avec MCP)
+make demo-impact              # analyse déterministe d'impact aval (TABLE=marts.dim_commune)
+make demo-construire          # proposition complète de pipeline sur une source Hub'Eau
+make construire-revoir / construire-appliquer / construire-rejeter SUJET=...
+make atelier                  # profil atelier : JupyterLab en lecture seule (atelier-executer, atelier-hook)
+make ml                       # profil ml : suivi d'entraînements et registre MLflow
+make sante PROFILS="core ..." # contrôle l'état de santé des services actifs
+make dbt ARGS="..."           # exécute une commande dbt dans le worker
+make secrets-cles / secrets-chiffrer / secrets-dechiffrer
+make ps                       # état des conteneurs
 make logs SERVICE=prefect-server
-make down          # arrêt, volumes conservés
-make clean         # arrêt + suppression des volumes (confirmation demandée)
-make lint          # ruff + validation Compose
-make test          # pytest
+make down                     # arrête les conteneurs en conservant les volumes
+make clean                    # arrête tout et supprime les volumes (avec confirmation)
+make lint                     # ruff + validation de tous les fichiers Compose
+make test                     # suite de tests unitaires pytest
 ```
 
-## Sécurité (ce qui est déjà en place)
+## Mesures de sécurité intégrées
 
-- Secrets générés aléatoirement, jamais versionnés (`.gitignore`, `.gitattributes`) ;
-  partage chiffré par sops/age.
-- Identité unique Keycloak (OIDC + PKCE) ; outils techniques derrière oauth2-proxy,
-  réservés au groupe `administrateurs` ; rôles Superset synchronisés depuis les groupes.
-- Un utilisateur PostgreSQL par service ; `superset_ro` ne voit que `marts` et `rls`.
-- Ports internes non exposés sauf PostgreSQL, S3 et Kafka sur `127.0.0.1` pour les outils du poste.
-- Redpanda : authentification SASL/SCRAM obligatoire, ACL par préfixe de topic et de groupe
-  (`debezium` n'écrit que `cdc.*`, `applicatif` ne lit `cdc.*` qu'en lecture), pas de
-  création automatique de topics.
-- Debezium se connecte avec un rôle PostgreSQL dédié (`REPLICATION` + `SELECT` sur la
-  seule table publiée).
-- Socket Docker monté en lecture seule dans Traefik, Alloy et cAdvisor.
-- Grafana en OIDC Keycloak (rôles depuis les groupes), compte local de secours uniquement.
-- Logs centralisés avec masquage des secrets (`password=`, `token=`, `api_key=`, mots de
-  passe dans les URL de connexion) avant stockage dans Loki ; `postgres-exporter` lit avec
-  un rôle `pg_monitor` dédié.
-- Ollama n'est jamais exposé hors du réseau Docker ; aucune donnée ne quitte le poste.
-- Assistant MCP : serveurs joignables uniquement sur le réseau Docker ; rôle PostgreSQL
-  `assistant` en lecture seule sur `marts` + transaction `read only` + filtre `SELECT`
-  unique ; une seule action possible (`lancer_deploiement`), sur liste blanche et après
-  confirmation explicite dans l'interface ; accès Chainlit réservé aux groupes Keycloak
-  `administrateurs` et `territoires`.
-- Limites mémoire et CPU sur chaque conteneur.
+- Génération aléatoire locale des mots de passe et clés secrètes (`.env` exclu de Git), chiffrement de transport via `sops` et `age`.
+- Authentification OIDC centralisée sur Keycloak avec PKCE ; interfaces d'administration filtrées par `oauth2-proxy` sur le groupe `administrateurs`.
+- Cloisonnement PostgreSQL : une base et un rôle par service (`REVOKE ALL ON DATABASE ... FROM PUBLIC`) ; `superset_ro`, `grafana`, `catalogue`, `assistant` et `atelier` disposent uniquement de droits `SELECT` sur leurs schémas respectifs.
+- Réseau Docker interne par défaut : seuls Traefik (`80`) et les accès locaux de développement (`127.0.0.1` pour PostgreSQL, S3 et Redpanda) sont publiés sur l'hôte.
+- Redpanda configuré avec SASL/SCRAM obligatoire, désactivation de l'auto-création de topics et ACL par préfixe (`debezium` restreint à `cdc.*`).
+- Rôle PostgreSQL `debezium` limité à `REPLICATION` et au `SELECT` sur la table publiée.
+- Socket Docker monté en lecture seule pour Traefik, Alloy et cAdvisor ; masquage des motifs sensibles par Alloy avant indexation des journaux dans Loki.
+- Modèles Ollama et service `mcp` isolés sur le réseau interne Docker ; aucune donnée ni requête n'est transmise vers une API externe.
+- Défense en profondeur sur l'assistant MCP : rôle SQL en lecture seule, session PostgreSQL `default_transaction_read_only=on`, `statement_timeout` à 15 s, validation syntaxique d'un unique `SELECT`, confirmation utilisateur obligatoire pour `lancer_deploiement` et écriture des agents de construction strictement confinée à `propositions/<sujet>/`.
+- Quotas `mem_limit` et `cpus` définis sur chaque conteneur.
 
 ## Licence
 
-MIT — voir [LICENSE](LICENSE).
+Distribué sous licence MIT. Voir le fichier [LICENSE](LICENSE).

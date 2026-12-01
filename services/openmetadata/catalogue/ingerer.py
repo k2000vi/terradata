@@ -231,7 +231,7 @@ def executer_workflow(nom: str, configuration: dict) -> None:
     workflow.print_status()
     try:
         workflow.raise_from_status()
-    except Exception as erreur:  # noqa: BLE001 — l'exception du moteur est opaque, on la traduit.
+    except Exception as erreur:  # noqa: BLE001 : l'exception du moteur est opaque, on la traduit.
         raise RuntimeError(f"Le workflow {nom} a échoué : {erreur}") from erreur
     finally:
         workflow.stop()
@@ -265,7 +265,7 @@ def afficher_resume(jeton_admin: str) -> None:
     nb_liens = 0
     for table in sorted(tables, key=lambda t: t["fullyQualifiedName"]):
         schema = table["databaseSchema"]["name"]
-        description = "✔ description" if table.get("description") else "  sans description"
+        description = "avec description" if table.get("description") else "  sans description"
         lineage = requests.get(
             f"{URL_API}/v1/lineage/table/name/{table['fullyQualifiedName']}",
             params={"upstreamDepth": 1, "downstreamDepth": 0},

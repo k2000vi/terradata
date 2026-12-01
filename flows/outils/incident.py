@@ -34,5 +34,5 @@ def signaler_incident(flow: Flow, flow_run: FlowRun, state: State) -> None:
             tags=["incident", flow.name],
         )
         journal.info("Diagnostic d'incident déclenché pour %s (%s)", flow.name, flow_run.id)
-    except Exception as erreur:  # noqa: BLE001 — le hook ne doit jamais masquer l'erreur d'origine
+    except Exception as erreur:  # noqa: BLE001 : le hook ne doit jamais masquer l'erreur d'origine
         journal.warning("Diagnostic non déclenché (%s) : %s", DEPLOIEMENT_DIAGNOSTIC, erreur)

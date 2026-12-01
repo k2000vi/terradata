@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# Streaming — simulateur IoT et traitement Bytewax (profil streaming)
+# Streaming : simulateur IoT et traitement Bytewax (profil streaming)
 #
 # simulateur : rejoue les débits journaliers Hub'Eau (brut.hydrometrie_observations)
 #              comme des mesures « capteur » toutes les N secondes, avec du bruit
@@ -8,7 +7,6 @@
 #              station, détecte les écarts anormaux → Timescale
 #              (brut.mesures_debit_temps_reel, brut.anomalies_debit) et topic
 #              anomalies.debit.
-# ------------------------------------------------------------------------------
 x-streaming-commun: &streaming-commun
   build:
     context: .

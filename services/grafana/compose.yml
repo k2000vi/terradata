@@ -1,10 +1,8 @@
-# ------------------------------------------------------------------------------
-# Grafana — tableaux de bord d'observabilité (profil observabilite)
+# Grafana : tableaux de bord d'observabilité (profil observabilite)
 # - Connexion SSO Keycloak (client `grafana`) : groupe administrateurs → Admin,
 #   sinon Viewer. Le formulaire local est désactivé.
 # - Sources de données et dashboards provisionnés depuis services/grafana/.
 # - Métadonnées dans la base PostgreSQL `grafana` (ADR 0013).
-# ------------------------------------------------------------------------------
 services:
   grafana:
     image: grafana/grafana-oss:${VERSION_GRAFANA}

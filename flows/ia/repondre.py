@@ -70,7 +70,7 @@ def repondre(question: str) -> dict:
 def formater_markdown(resultat: dict) -> str:
     """Met en forme la réponse et ses sources pour un artefact ou la console."""
     sources = "\n".join(
-        f"- `{e['source']}` — {e['titre']} (distance {e['distance']})" for e in resultat["extraits"]
+        f"- `{e['source']}` : {e['titre']} (distance {e['distance']})" for e in resultat["extraits"]
     )
     return (
         f"# {resultat['question']}\n\n{resultat['reponse']}\n\n"

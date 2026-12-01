@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// Alloy — collecte des logs Docker du projet terradata vers Loki
+// Alloy : collecte des logs Docker du projet terradata vers Loki
 // Pipeline : découverte Docker → étiquetage → lecture des logs → masquage → Loki
 // -----------------------------------------------------------------------------
 

@@ -1,11 +1,9 @@
-# ------------------------------------------------------------------------------
-# Marquez — lineage OpenLineage (profil gouvernance, ADR 0011)
+# Marquez : lineage OpenLineage (profil gouvernance, ADR 0011)
 # - marquez     : API qui reçoit les événements OpenLineage (dbt-ol, flows Prefect)
 #                 et les stocke dans la base `marquez` de l'instance PostgreSQL.
 # - marquez-web : interface graphique (graphe jobs ↔ datasets), derrière le SSO.
 # Les producteurs envoient sur http://marquez:5000 (variable OPENLINEAGE_URL du
 # worker Prefect) ; l'UI est publiée sur lineage.<domaine>.
-# ------------------------------------------------------------------------------
 services:
   marquez:
     image: marquezproject/marquez:${VERSION_MARQUEZ}

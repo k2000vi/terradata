@@ -1,7 +1,7 @@
 """Provisionne Superset par son API : connexion, datasets, dashboards, rôle et RLS.
 
 Deux dashboards sont créés :
-- « Territoire — vue d'ensemble » (slug `territoire`) sur le schéma `brut`, réservé aux admins ;
+- « Territoire : vue d'ensemble » (slug `territoire`) sur le schéma `brut`, réservé aux admins ;
 - « Mon territoire » (slug `mon-territoire`) sur les marts dbt, visible par le rôle
   `Territoire` et filtré par la règle RLS `code_territoire IN (périmètre de l'utilisateur)`.
 
@@ -147,14 +147,14 @@ def creer_dataset(client: ClientSuperset, id_base: int, schema: str, table: str)
 
 def dashboard_brut(client: ClientSuperset, id_base: int) -> None:
     """Dashboard admin sur le schéma `brut` : montre la donnée telle qu'ingérée."""
-    print("Dashboard « Territoire — vue d'ensemble » (brut)")
+    print("Dashboard « Territoire : vue d'ensemble » (brut)")
     id_communes = creer_dataset(client, id_base, "brut", "communes")
     id_hydro = creer_dataset(client, id_base, "brut", "hydrometrie_observations")
     id_dashboard = client.creer_si_absent(
         "dashboard",
         "slug",
         "territoire",
-        {"dashboard_title": "Territoire — vue d'ensemble", "slug": "territoire", "published": True},
+        {"dashboard_title": "Territoire : vue d'ensemble", "slug": "territoire", "published": True},
     )
     client.creer_ou_mettre_a_jour(
         "chart",

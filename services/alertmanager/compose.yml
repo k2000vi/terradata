@@ -1,12 +1,10 @@
-# ------------------------------------------------------------------------------
-# Alertmanager + ntfy — routage et notification des alertes (profil observabilite)
+# Alertmanager + ntfy : routage et notification des alertes (profil observabilite)
 # - alertmanager : reçoit les alertes de Prometheus et du flow diagnostic-incident,
 #                  les regroupe et les envoie au webhook ntfy.
 # - ntfy         : serveur de notifications auto-hébergé ; le sujet `terradata`
 #                  se lit dans le navigateur (ntfy.<domaine>) ou sur mobile.
 #                  En production, remplacer le receiver par Teams, Mattermost ou
 #                  un courriel : seul alertmanager.yml change.
-# ------------------------------------------------------------------------------
 services:
   alertmanager:
     image: prom/alertmanager:${VERSION_ALERTMANAGER}

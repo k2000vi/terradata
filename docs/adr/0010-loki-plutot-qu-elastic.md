@@ -1,50 +1,32 @@
-# ADR 0010 — Loki + Alloy plutôt qu'Elastic pour les logs
+# ADR 0010 : Loki et Alloy plutôt qu'Elasticsearch pour les logs
 
 - **Statut** : accepté
 - **Date** : 2026-11-01
 
 ## Contexte
 
-Une vingtaine de conteneurs produisent des logs. Sans centralisation, diagnostiquer un
-incident revient à enchaîner des `docker logs`. La plateforme vise un poste 16 Go : la pile
-de logs doit coûter quelques centaines de Mo de RAM, pas plusieurs Go.
-
-Les métriques sont déjà collectées par Prometheus et visualisées dans Grafana (profil
-`observabilite`) ; les logs doivent s'y intégrer sans second outil de visualisation.
+Avec une vingtaine de conteneurs répartis sur l'ensemble des profils, le suivi d'un incident à coups de `docker logs` devient vite fastidieux. Il faut centraliser les journaux et pouvoir les corréler aux métriques Prometheus déjà affichées dans Grafana, tout en restant dans une enveloppe mémoire de quelques centaines de mégaoctets.
 
 ## Décision
 
-- **Loki** stocke les logs (monolithe, stockage fichier local, rétention 7 jours).
-- **Alloy** les collecte depuis le démon Docker (découverte des conteneurs, filtre sur le
-  label Compose `project=terradata`), ajoute les labels `service`, `conteneur`, `projet`
-  et **masque les secrets** (mots de passe, tokens, chaînes de connexion) avant envoi.
-- **Grafana** est l'unique interface : un tableau de bord « Logs » et la corrélation
-  métriques ↔ logs sur la même fenêtre temporelle.
+- **Loki** assure le stockage centralisé des journaux en mode monolithique sur système de fichiers local, avec une rétention de 7 jours.
+- **Alloy** découvre automatiquement les conteneurs du projet via le socket Docker (filtre sur le label Compose `terradata`), attache les étiquettes `service`, `conteneur` et `projet`, applique des règles de masquage sur les motifs sensibles (mots de passe, jetons, URL de connexion) et expédie les flux à Loki.
+- **Grafana** centralise la consultation via un tableau de bord dédié aux journaux et la navigation croisée entre courbes Prometheus et lignes LogQL.
 
 ## Raisons
 
-| Option | RAM typique | Indexation | Interface | Remarque |
+| Solution | RAM constatée | Mode d'indexation | Interface | Observation |
 |---|---|---|---|---|
-| Elasticsearch + Kibana | 2–4 Go | plein texte | Kibana | lourd, licence SSPL/Elastic |
-| OpenSearch + Dashboards | 2–4 Go | plein texte | Dashboards | même poids qu'Elastic |
-| **Loki + Alloy** | 200–400 Mo | labels seulement, grep à la lecture | Grafana (déjà présent) | AGPL, conçu pour Prometheus |
-| VictoriaLogs | ~200 Mo | plein texte léger | Grafana (plugin) | jeune, moins d'intégrations |
+| Elasticsearch + Kibana | 2 à 4 Go | indexation plein texte intégrale | Kibana | empreinte JVM lourde |
+| OpenSearch + Dashboards | 2 à 4 Go | indexation plein texte intégrale | Dashboards | empreinte similaire à Elasticsearch |
+| Loki + Alloy | 200 à 400 Mo | indexation des étiquettes uniquement, filtrage à la lecture | Grafana (déjà déployé) | intégration native avec l'écosystème Prometheus |
+| VictoriaLogs | ~200 Mo | indexation légère | plugin Grafana | moins répandu dans l'outillage standard |
 
-Loki n'indexe que les labels : il faut des labels peu nombreux et stables (service,
-conteneur) et laisser le contenu à LogQL. Ce compromis est exactement celui d'une petite
-plateforme : peu de volume, recherche par service puis filtre texte.
-
-Alloy remplace Promtail (déprécié par Grafana) et pourra collecter plus tard métriques ou
-traces avec la même configuration.
+N'indexer que des étiquettes stables et peu nombreuses (`service`, `conteneur`) correspond bien au besoin d'exploitation d'une plateforme de cette taille : sélection du service en cause puis recherche plein texte sur la fenêtre temporelle de l'incident. Grafana Alloy est retenu à la place de Promtail, désormais en fin de vie.
 
 ## Conséquences
 
-- Loki 3.x est distribué en image *distroless* : pas de shell, donc pas de healthcheck
-  Docker. Sa disponibilité est surveillée par la cible `up` de Prometheus.
-- La rétention de 7 jours borne le disque ; pour un historique long, archiver vers S3
-  (RustFS) via la configuration `storage_config` de Loki plutôt qu'allonger la rétention
-  locale.
-- Le masquage des secrets dans Alloy est une défense en profondeur : la règle reste
-  « ne jamais logger un secret » côté applicatif.
-- Les règles d'alerte restent côté Prometheus/Alertmanager ; Loki n'a pas de `ruler`
-  activé pour ne pas dupliquer la chaîne de notification (ntfy).
+- L'image officielle Loki 3.x étant construite en mode *distroless* (sans shell ni utilitaire HTTP), elle n'embarque pas de `healthcheck` Docker ; sa disponibilité est contrôlée par le scraping Prometheus (`up`).
+- La rétention locale de 7 jours maîtrise l'occupation disque. Pour un archivage longue durée, `storage_config` peut être redirigé vers un bucket RustFS sans changer la collecte.
+- Le caviardage effectué dans Alloy agit en défense en profondeur, en complément de la consigne de ne jamais journaliser de secret côté code.
+- Le déclenchement des alertes reste concentré dans Prometheus et Alertmanager afin de ne pas dupliquer le routage vers `ntfy`.

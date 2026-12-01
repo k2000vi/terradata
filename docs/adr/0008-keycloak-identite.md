@@ -1,62 +1,38 @@
-# ADR 0008 — Keycloak pour l'identité, oauth2-proxy pour les outils techniques
+# ADR 0008 : Keycloak pour l'identité, oauth2-proxy devant les outils techniques
 
 - **Statut** : accepté
 - **Date** : 2026-11-01
 
 ## Contexte
 
-Jusqu'au jalon J4, chaque outil gérait ses comptes à sa manière : Superset avec sa base
-locale, Prefect sans authentification, les consoles Redpanda, Debezium et dbt docs ouvertes
-à quiconque atteint Traefik. Pour une plateforme destinée à être clonée puis exposée à une
-équipe, il faut une identité unique, des groupes, et un seul endroit où couper un accès.
+Exposer la plateforme à une équipe impose de centraliser les comptes, les groupes et la révocation des accès au lieu de gérer des identifiants locaux par service (ou de laisser certaines consoles d'exploitation sans authentification derrière le reverse proxy).
 
-Le besoin a deux faces :
+Deux cas coexistent dans la pile :
 
-1. **Superset** sait parler OIDC nativement (Flask-AppBuilder + authlib) et doit recevoir
-   les groupes pour choisir le rôle (Admin ou Territoire, cf. ADR 0006).
-2. **Les outils techniques** (Prefect, Redpanda Console, Debezium, dbt docs, Marquez,
-   dashboard Traefik) n'ont pas d'authentification exploitable : il faut la poser devant eux.
+1. les applications qui prennent en charge OpenID Connect nativement (Superset, Grafana, Chainlit, OpenMetadata) et peuvent déduire leurs rôles internes des groupes de l'utilisateur ;
+2. les interfaces techniques dépourvues d'OIDC natif dans leur édition open source (Prefect, Redpanda Console, Debezium, `dbt docs`, Marquez, Prometheus, Alertmanager, `ntfy`, JupyterLab, MLflow, tableau de bord Traefik), devant lesquelles l'authentification doit être déléguée au niveau HTTP.
 
 ## Décision
 
-- **Keycloak 26** est le fournisseur d'identité (realm `terradata`, importé au démarrage
-  depuis un gabarit `services/keycloak/realm/terradata.template.json` dont les secrets sont
-  substitués par `preparer_realm.py`). Deux groupes : `administrateurs` et `territoires`.
-  Les comptes de démonstration (`admin`, `demo_perigueux`, `demo_bergerac`, `demo_sarlat`)
-  vivent dans Keycloak, plus dans Superset.
-- **Superset** se connecte en OIDC (client `superset`, PKCE S256) et mappe le claim
-  `groups` sur ses rôles (`AUTH_ROLES_MAPPING`, synchronisation à chaque connexion).
-- **oauth2-proxy** protège les outils techniques via le middleware Traefik ForwardAuth
-  `sso@docker`. Seul le groupe `administrateurs` passe ; les autres reçoivent un 403.
-- Keycloak est joignable sous la **même URL** depuis le navigateur et depuis les conteneurs
-  (`http://auth.<domaine>[:port]`) grâce à un alias réseau sur Traefik et à un entrypoint
-  interne qui écoute sur `PORT_HTTP`. Cela garantit un émetteur OIDC (`iss`) identique des
-  deux côtés, condition de validité des jetons.
+- **Keycloak 26** fournit l'identité unique via le realm `terradata`, importé automatiquement au démarrage depuis `services/keycloak/realm/terradata.template.json` après injection des secrets par `preparer_realm.py`. Le realm définit deux groupes (`administrateurs` et `territoires`) ainsi que les comptes de démonstration (`admin`, `demo_perigueux`, `demo_bergerac`, `demo_sarlat`).
+- **Superset, Grafana, Chainlit et OpenMetadata** s'authentifient directement en OIDC (avec PKCE) et synchronisent leurs rôles à partir du claim `groups`.
+- **oauth2-proxy** protège l'ensemble des interfaces techniques via le middleware Traefik ForwardAuth `sso@docker`, configuré pour n'autoriser que les membres du groupe `administrateurs` (code HTTP 403 sinon).
+- Keycloak est résolu sous la même URL (`http://auth.<domaine>[:port]`) depuis le navigateur hôte comme depuis le réseau interne Docker grâce à un alias réseau porté par Traefik, garantissant un émetteur OIDC (`iss`) identique lors de la validation des jetons.
 
 ## Raisons
 
-| Option | Groupes / rôles | OIDC complet | Poids | Remarque |
+| Solution | Gestion groupes / rôles | Support OIDC complet | Empreinte | Observation |
 |---|---|---|---|---|
-| Authentik | oui | oui | 2 conteneurs + Redis + PostgreSQL | interface agréable, plus lourd ; utilisé ailleurs par l'auteur |
-| Keycloak | oui | oui | 1 conteneur + base | référence du marché, import de realm déclaratif |
-| Authelia | limité (fichiers) | partiel | très léger | pas de console, mapping de groupes pauvre |
-| Comptes par outil | non | — | — | statu quo : n accès à couper, pas de traçabilité |
+| Authentik | oui | oui | 2 conteneurs + Redis + PostgreSQL | complet et moderne, mais ajoute davantage de composants |
+| Keycloak | oui | oui | 1 conteneur + base dédiée | standard éprouvé, import JSON déclaratif complet au démarrage |
+| Authelia | statique (fichiers) | partiel | très léger | pas d'API d'administration ni de gestion fine de realm |
+| Comptes locaux par outil | non centralisée | non applicable | nulle | multiplication des secrets et révocation manuelle |
 
-Keycloak gagne sur le **realm importable** (toute la configuration est versionnée, aucun clic
-nécessaire après `docker compose up`) et sur la robustesse de son implémentation OIDC.
-oauth2-proxy est choisi plutôt que la protection Traefik « ForwardAuth maison » parce qu'il
-gère le cycle complet (redirection, cookie signé, rafraîchissement, vérification du groupe).
+Keycloak s'intègre sans étape manuelle post-déploiement grâce à l'import déclaratif du realm, et `oauth2-proxy` assure la gestion complète de session (redirection OIDC, cookie chiffré, rafraîchissement du jeton et filtrage de groupe) devant Traefik.
 
 ## Conséquences
 
-- Le profil `core` compte deux services de plus ; Keycloak demande ~40 s avant d'être prêt.
-  Son healthcheck interroge la découverte OIDC du realm (`/.well-known/openid-configuration`)
-  et non `/health/ready`, qui répond 503 « Bootstrap in progress » après l'import.
-- Les flux `make demo-*` affichent les comptes Keycloak ; `superset_provisionner.py` ne crée
-  plus d'utilisateur.
-- Les mots de passe de démo sont générés par `scripts/generer_env.py` et passés au realm
-  par variables d'environnement : rien n'est en dur dans le dépôt.
-- Les scopes demandés par oauth2-proxy sont explicites (`openid email profile`) : le
-  fournisseur `keycloak-oidc` ajoute `groups` par défaut, scope absent de ce realm.
-- Un futur annuaire d'entreprise (LDAP, Entra ID) se branche dans Keycloak comme
-  fédération d'identité sans toucher aux applications.
+- Le démarrage initial du profil `core` inclut l'initialisation de Keycloak (~40 s). Sa sonde de santé interroge le document de découverte OIDC du realm (`/.well-known/openid-configuration`) plutôt que `/health/ready`, qui répond 503 tant que l'import initial n'est pas achevé.
+- Les mots de passe et secrets clients OIDC sont générés aléatoirement dans `.env` par `scripts/generer_env.py` et injectés à la volée dans le realm.
+- Les scopes demandés par `oauth2-proxy` sont fixés explicitement à `openid email profile` (le connecteur `keycloak-oidc` demandant sinon un scope `groups` distinct du mapper utilisé ici).
+- Le raccordement futur à un annuaire d'entreprise (LDAP / Active Directory ou fédération Entra ID) s'effectue uniquement dans Keycloak, sans modifier la configuration des services avals.

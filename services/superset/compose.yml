@@ -1,10 +1,8 @@
-# ------------------------------------------------------------------------------
-# Apache Superset — visualisation (profil core)
+# Apache Superset : visualisation (profil core)
 # - superset-init : migre la base, crée l'admin, charge les rôles (une fois).
 # - superset      : serveur web derrière Traefik.
 # - redis         : cache partagé.
 # Celery (rapports planifiés) viendra avec le profil `gouvernance`.
-# ------------------------------------------------------------------------------
 x-superset-commun: &superset-commun
   image: terradata/superset:${VERSION_SUPERSET}
   profiles: ["core"]

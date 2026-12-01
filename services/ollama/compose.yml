@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# Ollama — modèles de langage locaux, exécution CPU (profil ia, ADR 0009)
+# Ollama : modèles de langage locaux, exécution CPU (profil ia, ADR 0009)
 # Au démarrage, l'entrypoint lance le serveur puis télécharge les deux modèles
 # (embeddings bge-m3 ~1,2 Go, génération qwen3:4b-instruct ~2,5 Go) s'ils manquent :
 # le premier démarrage prend plusieurs minutes selon la connexion.
@@ -9,7 +8,6 @@
 # L'API n'est pas exposée publiquement : les flows Prefect et l'agent (J7)
 # l'appellent via http://ollama:11434 sur le réseau interne ; l'interface
 # ollama.<domaine> (derrière SSO) sert uniquement à vérifier /api/tags.
-# ------------------------------------------------------------------------------
 services:
   ollama:
     image: ollama/ollama:${VERSION_OLLAMA}

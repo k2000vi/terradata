@@ -1,14 +1,12 @@
-# ------------------------------------------------------------------------------
 # Atelier d'exploration (profil atelier, ADR 0021) : JupyterLab + les six
 # bibliothèques de l'atelier. Image officielle Jupyter Docker Stacks, noyau
 # Python unique, utilisateur non root `jovyan`.
-# ------------------------------------------------------------------------------
 ARG VERSION_JUPYTER=python-3.12
 FROM quay.io/jupyter/minimal-notebook:${VERSION_JUPYTER}
 
 # Bibliothèques de l'atelier : lire (DuckDB, Polars, SQLAlchemy/psycopg, boto3),
 # appeler une API ou Ollama (httpx), nettoyer les sorties avant commit (nbstripout),
-# essayer un modèle et le journaliser dans MLflow (scikit-learn, mlflow — ADR 0024).
+# essayer un modèle et le journaliser dans MLflow (scikit-learn, mlflow : ADR 0024).
 RUN pip install --no-cache-dir \
       "duckdb>=1.1,<2" \
       "polars>=1.10,<2" \

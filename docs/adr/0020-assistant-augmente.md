@@ -1,93 +1,53 @@
-# ADR 0020 — Assistant augmenté : catalogue, observabilité et accès en lecture
+# ADR 0020 : Assistant augmenté : serveurs MCP catalogue, observabilité et accès en lecture seule
 
 - **Statut** : accepté
 - **Date** : 2026-11-08
 
 ## Contexte
 
-L'assistant de l'[ADR 0017](0017-agent-mcp-chainlit.md) lit la base, dbt, Prefect et
-Superset. Deux questions quotidiennes restent hors de sa portée :
+Le premier périmètre de l'assistant ([ADR 0017](0017-agent-mcp-chainlit.md)) couvre l'interrogation de PostgreSQL, dbt, Prefect et Superset, mais ne permet pas de répondre directement à deux besoins courants d'exploitation :
 
-- **l'impact** — « si je modifie `marts.dim_commune`, quels tableaux de bord bougent et
-  qui faut-il prévenir ? » : la réponse est dispersée entre Marquez (lignage), Superset
-  (jeux de données, règles RLS) et Keycloak (groupes) ;
-- **l'incident** — « pourquoi le flow a échoué cette nuit ? » : il faut ouvrir Alertmanager,
-  Prometheus, Grafana/Loki et Prefect, dans cet ordre.
-
-Les agents de construction ([ADR 0019](0019-agents-de-construction.md)) proposent par
-ailleurs des pipelines sans vérifier qu'une table du même nom n'existe pas déjà.
+- **l'analyse d'impact** avant modification d'un modèle (`marts.dim_commune` par exemple), qui demande de relier le lignage aval dans Marquez, les tableaux de bord concernés dans Superset et les groupes d'utilisateurs affectés dans Keycloak ;
+- **le diagnostic d'incident**, qui demande de croiser les alertes actives d'Alertmanager, l'état des cibles et les métriques Prometheus, les journaux centralisés dans Loki et le dernier run Prefect en échec.
 
 ## Décision
 
-### Trois serveurs MCP de lecture, montés à côté des existants
+### Ajout de trois serveurs MCP de consultation
 
-| Serveur | Sources | Outils |
+Trois serveurs FastMCP supplémentaires sont montés dans le conteneur `mcp` existant :
+
+| Serveur | Sources interrogées | Outils exposés |
 |---|---|---|
-| `catalogue` | OpenMetadata (si `OPENMETADATA_URL`), repli Marquez | `chercher_jeu_de_donnees`, `decrire_table`, `lignage_amont`, `lignage_aval`, `glossaire` |
-| `observabilite` | Alertmanager, Prometheus, Loki | `alertes_actives`, `etat_cibles`, `metrique(promql, depuis)`, `logs(service, depuis, filtre)` |
-| `acces` | Keycloak (API admin), Superset | `groupes_utilisateur`, `membres_groupe`, `qui_voit(dashboard)` |
+| `catalogue` | OpenMetadata (si `OPENMETADATA_URL` est défini), avec repli transparent sur Marquez | `chercher_jeu_de_donnees`, `decrire_table`, `lignage_amont`, `lignage_aval`, `glossaire` |
+| `observabilite` | Alertmanager, Prometheus, Loki | `alertes_actives`, `etat_cibles`, `metrique`, `logs` |
+| `acces` | API d'administration Keycloak et API REST Superset | `groupes_utilisateur`, `membres_groupe`, `qui_voit` |
 
-Tous les outils portent l'annotation `LECTURE_SEULE` : aucune confirmation, aucun effet de
-bord. Les échecs réseau remontent en `ToolError` explicite (« Loki injoignable … Le profil
-correspondant est-il démarré ? ») : l'assistant fonctionne avec le seul profil `core`, il
-gagne des capacités quand `gouvernance`, `catalogue` ou `observabilite` tournent.
+Tous ces outils sont annotés en lecture seule (`LECTURE_SEULE`) et leurs réponses sont condensées pour rester exploitables par un modèle local de 4 milliards de paramètres :
 
-Le serveur `superset` gagne `dashboards_utilisant(table)`, pièce manquante du parcours
-d'impact (table → tableaux de bord).
+- `metrique` résume chaque série PromQL (minimum, maximum, dernière valeur, nombre de points, limité à 10 séries) plutôt que de renvoyer des centaines de points horodatés bruts ;
+- `logs` plafonne la sortie à 50 lignes déjà masquées par Alloy ;
+- `decrire_table` restitue les propriétaires et descriptions de colonnes depuis OpenMetadata lorsqu'il est démarré, et retombe sur le schéma Marquez sinon ;
+- lorsqu'un profil optionnel (`gouvernance`, `catalogue` ou `observabilite`) est arrêté, l'outil renvoie une `ToolError` explicite sans interrompre le fonctionnement de base de l'assistant.
 
-### Un compte de service Keycloak au périmètre minimal
+Le serveur `superset` est complété par l'outil `dashboards_utilisant(table)` pour identifier les tableaux de bord consommant une table donnée.
 
-Le client `assistant-lecture` (`serviceAccountsEnabled`, flux interactifs désactivés)
-reçoit le seul rôle `realm-management/view-users`. Il ne lit que login, état actif et
-groupes ; e-mail et nom complet ne sont jamais exposés au modèle. Le même jeton sert à
-interroger OpenMetadata : le one-shot `openmetadata-ingestion` déclare l'utilisateur
-`service-account-assistant-lecture` dans le catalogue (rôle lecteur par défaut), car
-OpenMetadata n'accepte un jeton Keycloak que pour un utilisateur qu'il connaît.
+### Compte de service Keycloak au périmètre minimal
 
-### Deux parcours déterministes, reproductibles sans modèle
+Un client OIDC dédié `assistant-lecture` (`serviceAccountsEnabled: true`, sans flux interactif) dispose uniquement du rôle `realm-management/view-users`. Le serveur `acces` n'expose que l'identifiant de connexion, l'état d'activation et l'appartenance aux groupes, sans jamais transmettre les adresses e-mail ni les noms complets au modèle. Pour `qui_voit`, les groupes Keycloak autorisés sont déduits des rôles Superset via la table de correspondance `ASSISTANT_ROLES_GROUPES` (alignée sur `AUTH_ROLES_MAPPING`), ce qui évite d'interroger Superset compte par compte alors que les profils n'y sont créés qu'à la première connexion.
 
-`assistant/impact.py` et `assistant/incident.py` enchaînent les outils MCP dans l'ordre
-qu'un humain suivrait — lignage aval → `dashboards_utilisant` → `qui_voit` ; alertes →
-cibles → dernier échec Prefect → logs du service. Ils tournent dans le conteneur `mcp`
-(`make demo-impact TABLE=…`, `make demo-incident DIAGNOSTIC=1`) et servent de **référence**
-pour juger la réponse du modèle à la même question en langage naturel. Le prompt système
-de l'agent décrit ces deux parcours.
+Ce même jeton de service authentifie les lectures auprès d'OpenMetadata (`service-account-assistant-lecture` déclaré en lecteur lors du conteneur d'ingestion).
 
-### Le catalogue est consulté par un outil, pas par le modèle
+### Parcours déterministes de référence
 
-La feuille de route prévoyait que l'agent ingestion « consulte le catalogue avant de créer
-une source ». Confier cette vérification à un modèle de 4 Md est fragile ; elle est faite
-de façon déterministe dans `inspecter_source`, qui ajoute un avertissement « existe déjà »
-si `brut.<sujet>` ou un mart contenant le sujet existe dans PostgreSQL, ou si Marquez
-connaît un dataset du même nom. L'avertissement remonte dans le rapport de proposition.
-
-## Conséquences
-
-- 8 serveurs MCP (`/sante`), 7 visibles de l'assistant (`construction` reste réservé à
-  `/construire`). Depuis l'[ADR 0024](0024-mlflow-profil-ml.md), un neuvième serveur `modeles`
-  (registre MLflow, lecture seule) suit le même patron et porte le total visible à 8.
-- Nouvelle variable `KEYCLOAK_ASSISTANT_LECTURE_SECRET` (générée par `make secrets`) ; sur
-  un environnement existant, le realm n'étant pas réimporté, créer le client à la main
-  (console Keycloak) ou réinitialiser le volume `terradata-keycloak-donnees`.
-- `ASSISTANT_ROLES_GROUPES` reproduit `AUTH_ROLES_MAPPING` de Superset ; les deux doivent
-  évoluer ensemble.
-- Les URL internes des cinq services sont des variables du conteneur `mcp`
-  (`services/assistant/compose.yml`).
-
-## Écarts par rapport à la feuille de route
-
-- `metrique` renvoie un résumé (min, max, dernière valeur, 10 séries max) et non la série
-  brute : un modèle local ne sait pas lire 240 points.
-- `decrire_table` passe par OpenMetadata quand il est là et retombe sur Marquez sinon ;
-  Marquez n'a ni propriétaires ni descriptions de colonnes, la fiche est alors plus pauvre.
-- `qui_voit` déduit les groupes Keycloak des rôles Superset par la table de correspondance,
-  pas en interrogeant Superset sur chaque utilisateur (l'API Superset ne l'expose pas
-  simplement et les comptes n'existent qu'après une première connexion).
+Les modules `assistant/impact.py` et `assistant/incident.py` exécutent en Python la séquence exacte d'appels MCP d'une étude d'impact (`lignage_aval` puis `dashboards_utilisant` puis `qui_voit`) et d'un diagnostic de panne (`alertes_actives`, `etat_cibles`, dernier échec Prefect, `logs`). Accessibles en ligne de commande via `make demo-impact` et `make demo-incident DIAGNOSTIC=1`, ils fournissent un résultat déterministe hors modèle et servent de point de repère pour évaluer les synthèses rédigées dans Chainlit.
 
 ## Alternatives écartées
 
-- **Un serveur MCP par outil externe (Prometheus, Loki, Keycloak…) pris sur étagère** :
-  disponibles mais hétérogènes, trop larges (écriture incluse) et en anglais ; nos outils
-  font 200 lignes et encodent les conventions du projet (labels Loki, namespaces Marquez).
-- **Donner à l'assistant le compte admin Keycloak** : inutile pour lire des groupes,
-  dangereux si le modèle se trompe d'outil.
+- **Serveurs MCP tiers par brique (Prometheus, Loki, Keycloak)** : implémentations disparates, souvent dotées de capacités d'écriture superflues, rédigées en anglais et nécessitant plusieurs conteneurs supplémentaires là où quelques centaines de lignes Python suffisent à appliquer les conventions exactes du projet.
+- **Utilisation du compte administrateur Keycloak** : disproportionné pour une simple lecture de groupes et porteur de risque inutile.
+
+## Conséquences
+
+- En ajoutant également le serveur `modeles` dédié au registre MLflow ([ADR 0024](0024-mlflow-profil-ml.md)), l'application `mcp` regroupe 9 serveurs au total, dont 8 accessibles depuis l'assistant conversationnel (`construction` restant isolé pour `/construire`).
+- Ajout du secret `KEYCLOAK_ASSISTANT_LECTURE_SECRET` généré par `make secrets`. Sur un volume Keycloak antérieur, l'import initial du realm ne rejouant pas, il convient de créer le client manuellement ou de réinitialiser le volume `terradata-keycloak-donnees`.
+- La table de correspondance `ASSISTANT_ROLES_GROUPES` doit rester synchronisée avec `AUTH_ROLES_MAPPING` dans `services/superset/config/superset_config.py`.

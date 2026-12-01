@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# oauth2-proxy — SSO Keycloak pour les outils sans authentification native
+# oauth2-proxy : SSO Keycloak pour les outils sans authentification native
 # (Prefect, Redpanda Console, Debezium, dbt docs, dashboard Traefik).
 #
 # Fonctionnement (ForwardAuth Traefik) :
@@ -10,7 +9,6 @@
 #   3. Avec session : 202, Traefik laisse passer et transmet X-Auth-Request-*.
 # Seul le groupe Keycloak `administrateurs` est admis : les comptes `demo_*`
 # accèdent à Superset (RLS) mais pas aux outils d'exploitation.
-# ------------------------------------------------------------------------------
 services:
   oauth2-proxy:
     image: quay.io/oauth2-proxy/oauth2-proxy:${VERSION_OAUTH2_PROXY}

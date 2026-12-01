@@ -1,50 +1,32 @@
-# ADR 0012 — sops + age plutôt que Vault pour les secrets
+# ADR 0012 : sops et age plutôt que Vault pour le partage des secrets
 
 - **Statut** : accepté
 - **Date** : 2026-11-01
 
 ## Contexte
 
-Tous les secrets de la plateforme (mots de passe PostgreSQL, clés S3, secret OIDC, cookie
-oauth2-proxy, comptes de démo) vivent dans un unique fichier `.env` généré par
-`scripts/generer_env.py` et ignoré par git. C'est suffisant pour un clone jetable, mais pas
-pour une équipe : comment partager la configuration d'un environnement, la faire relire,
-la restaurer sur un nouveau poste, sans la poster dans une messagerie ?
+L'ensemble des mots de passe et jetons techniques (rôles PostgreSQL, clés RustFS, secrets clients OIDC Keycloak, cookie `oauth2-proxy`, clé de session Superset et Chainlit) est regroupé dans le fichier `.env`, généré localement par `scripts/generer_env.py` et exclu de Git. Si ce fonctionnement suffit sur un poste isolé, il faut aussi pouvoir sauvegarder, transmettre ou restaurer la configuration exacte d'un environnement partagé sans échanger de secrets en clair.
 
 ## Décision
 
-- **sops** chiffre le `.env` en `secrets/env.enc.env`, fichier **versionné** : les clés
-  restent lisibles, seules les valeurs sont chiffrées. Les revues et l'historique Git
-  montrent *quelles* variables changent sans révéler leur contenu.
-- **age** fournit les clés (`secrets/age.key`, jamais versionnée ; destinataires publics dans
-  `.sops.yaml`). Ajouter un collègue consiste à ajouter sa clé publique et re-chiffrer.
-- Le script `scripts/secrets_sops.py` (et les cibles `make secrets-cles|chiffrer|dechiffrer`)
-  encapsule les trois opérations avec des messages d'erreur explicites si les binaires
-  manquent.
-- Au démarrage, **rien ne change** : Docker Compose lit toujours `.env` en clair. Le
-  chiffrement couvre le transport et le stockage, pas l'exécution.
+- **sops** chiffre les valeurs du fichier `.env` dans `secrets/env.enc.env` tout en laissant les noms des variables en clair, ce qui préserve la lisibilité des revues de code et des comparaisons Git.
+- **age** génère la paire de clés asymétriques (`secrets/age.key`, exclue de Git). Pour ne laisser aucune clé figée dans `.sops.yaml`, `scripts/secrets_sops.py` extrait la clé publique depuis `age.key` et la passe à `sops` via `SOPS_AGE_RECIPIENTS`.
+- Les cibles `make secrets-cles`, `make secrets-chiffrer` et `make secrets-dechiffrer` encapsulent ces opérations et affichent la procédure d'installation si les binaires `sops` ou `age` sont absents du poste.
+- Le fonctionnement d'exécution reste inchangé : Docker Compose lit uniquement le fichier `.env` déchiffré localement.
 
 ## Raisons
 
-| Option | Service à héberger | Diff Git lisible | Intégration Compose | Charge opérationnelle |
+| Solution | Service à administrer | Diff Git granulaire | Intégration Compose | Charge d'exploitation |
 |---|---|---|---|---|
-| HashiCorp Vault / OpenBao | oui (+ déverrouillage, sauvegarde, politiques) | non | agent ou templating | élevée |
-| Docker secrets (Swarm) | non | non | Swarm uniquement | hors périmètre (ADR 0001) |
-| git-crypt | non | non (fichier entier opaque) | manuel | moyenne |
-| sops + age | non | **oui** (par valeur) | manuel (`make`) | faible |
+| HashiCorp Vault / OpenBao | oui (déverrouillage, stockage, politiques) | non | agent tiers ou injection | élevée |
+| Docker secrets | non | non | réservé au mode Swarm ([ADR 0001](0001-compose-plutot-que-kubernetes.md)) | non applicable |
+| `git-crypt` | non | non (fichier binaire opaque) | transparente après déverrouillage | moyenne |
+| `sops` + `age` | non | oui (clé par clé) | explicite via `make` | faible |
 
-Un coffre-fort est pertinent quand des services récupèrent des secrets dynamiques à chaud ou
-qu'il faut une rotation automatique. Ici, la cible est une machine unique et une petite
-équipe : sops couvre le besoin réel (partage et traçabilité) sans service de plus.
+Un gestionnaire de secrets serveur se justifie lorsqu'il faut délivrer des identifiants éphémères ou assurer une rotation automatique à chaud. Pour une pile Docker Compose administrée par une petite équipe, le chiffrement de fichier couvre le besoin de stockage et de partage sans composant résident supplémentaire.
 
 ## Conséquences
 
-- `sops` et `age` sont des prérequis **optionnels** sur le poste de développement ; les
-  commandes expliquent quoi installer si elles manquent. La CI n'en a pas besoin : elle
-  génère son propre `.env`.
-- `.gitignore` exclut tout `secrets/*` sauf `README.md` et `*.enc.*`.
-- La clé privée `age.key` est le point unique de défaillance : sa sauvegarde (gestionnaire
-  de mots de passe, clé matérielle) relève de la procédure d'exploitation, documentée dans
-  `secrets/README.md`.
-- Si le projet devait un jour tourner sur plusieurs machines avec rotation de secrets,
-  OpenBao s'ajouterait **en plus** : sops resterait l'outil de bootstrap de sa configuration.
+- `sops` et `age` restent optionnels pour un simple test local (la CI et `make demo-light` génèrent leur propre `.env` aléatoire sans en dépendre).
+- Le fichier `.gitignore` bloque tout le contenu de `secrets/` à l'exception de `secrets/README.md` et des fichiers `*.enc.*`.
+- La perte de `secrets/age.key` empêche tout déchiffrement de l'archive correspondante : sa conservation dans un coffre de mots de passe d'équipe fait partie des consignes d'exploitation décrites dans [`secrets/README.md`](../../secrets/README.md).

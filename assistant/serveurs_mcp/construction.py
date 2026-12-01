@@ -74,7 +74,7 @@ def avertissements_existant(sujet: str) -> list[str]:
     tables = tables_existantes_postgres(sujet)
     if tables:
         avertissements.append(
-            f"existe déjà dans PostgreSQL : {', '.join(tables)} — choisir un autre sujet ou enrichir"
+            f"existe déjà dans PostgreSQL : {', '.join(tables)} : choisir un autre sujet ou enrichir"
         )
     datasets = datasets_existants_marquez(sujet)
     if datasets:

@@ -181,7 +181,7 @@ def publier_lineage(
         client = OpenLineageClient()
         client.emit(evenement(RunState.START))
         client.emit(evenement(RunState.COMPLETE))
-    except Exception as erreur:  # noqa: BLE001 — le lineage ne doit jamais faire échouer l'ingestion
+    except Exception as erreur:  # noqa: BLE001 : le lineage ne doit jamais faire échouer l'ingestion
         journal.warning("Lineage non envoyé à Marquez (%s) : %s", os.environ["OPENLINEAGE_URL"], erreur)
         return False
 

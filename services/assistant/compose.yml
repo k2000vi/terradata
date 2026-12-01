@@ -1,4 +1,3 @@
-# ------------------------------------------------------------------------------
 # Assistant conversationnel MCP (profil ia, ADR 0017)
 #
 # mcp       : neuf serveurs MCP (dbt, Prefect, PostgreSQL lecture seule, Superset,
@@ -11,7 +10,6 @@
 #             fait dialoguer le modèle Ollama avec ces outils. Les outils en
 #             écriture demandent une confirmation dans l'interface et sont limités
 #             à une liste blanche (ASSISTANT_DEPLOIEMENTS_AUTORISES).
-# ------------------------------------------------------------------------------
 x-assistant-commun: &assistant-commun
   # Une seule image pour les deux services ; seul `mcp` la construit afin d'éviter
   # deux builds concurrents du même tag (échec « already exists » sous Docker Desktop).

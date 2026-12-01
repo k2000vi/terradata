@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# Prometheus + exporters — métriques (profil observabilite, ADR 0010)
+# Prometheus + exporters : métriques (profil observabilite, ADR 0010)
 # - prometheus        : collecte toutes les 15 s, 15 jours de rétention, règles
 #                       d'alerte dans ./regles, envoi à Alertmanager.
 # - postgres-exporter : métriques de l'instance PostgreSQL (rôle `exporter`,
@@ -7,7 +6,6 @@
 # - cadvisor          : CPU, mémoire, réseau et disque de chaque conteneur.
 # Les services qui exposent nativement /metrics (Traefik, Prefect, Keycloak,
 # Redpanda, Loki, Alloy, Grafana, Alertmanager) sont scrappés directement.
-# ------------------------------------------------------------------------------
 services:
   prometheus:
     image: prom/prometheus:${VERSION_PROMETHEUS}

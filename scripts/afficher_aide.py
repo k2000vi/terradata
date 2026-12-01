@@ -37,7 +37,7 @@ def main() -> None:
     cibles = extraire_cibles(chemin.read_text(encoding="utf-8"))
     largeur = max(len(nom) for nom, _ in cibles)
 
-    print("terradata — cibles disponibles :\n")
+    print("terradata : cibles disponibles :\n")
     for nom, description in cibles:
         print(f"  make {nom.ljust(largeur)}   {description}")
     print()

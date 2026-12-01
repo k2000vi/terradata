@@ -48,8 +48,8 @@ def test_mettre_en_tableau_marque_les_echecs() -> None:
     _, tests = resumer_resultats(RUN_RESULTS)
     tableau = mettre_en_tableau("Tests", tests)
 
-    assert "| unique_stg_adresses_id_adresse | ❌ fail |" in tableau
-    assert "| not_null_dim_commune_code_insee | ✅ pass |" in tableau
+    assert "| unique_stg_adresses_id_adresse | ECHEC fail |" in tableau
+    assert "| not_null_dim_commune_code_insee | OK pass |" in tableau
     assert mettre_en_tableau("Vide", []) == "### Vide\n\n_aucun_\n"
 
 

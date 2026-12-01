@@ -1,11 +1,9 @@
-# ------------------------------------------------------------------------------
-# Alertmanager — routage des alertes vers ntfy
+# Alertmanager : routage des alertes vers ntfy
 # Les alertes proviennent de Prometheus (règles services/prometheus/regles/) et
 # du flow Prefect `diagnostic-incident` (POST /api/v2/alerts).
 # ntfy reformate le JSON Alertmanager grâce à son template prédéfini
 # `?template=alertmanager` (ntfy >= 2.14).
 # Pour changer de canal (Teams, Mattermost, courriel), seul ce fichier change.
-# ------------------------------------------------------------------------------
 global:
   resolve_timeout: 5m
 

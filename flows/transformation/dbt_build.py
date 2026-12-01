@@ -93,7 +93,7 @@ def mettre_en_tableau(titre: str, lignes: list[dict]) -> str:
     entete = f"### {titre}\n\n| Nom | Statut | Durée (s) | Message |\n|---|---|---|---|\n"
     corps = []
     for ligne in lignes:
-        icone = "✅" if ligne["statut"] in ("success", "pass") else "❌"
+        icone = "OK" if ligne["statut"] in ("success", "pass") else "ECHEC"
         corps.append(
             f"| {ligne['nom']} | {icone} {ligne['statut']} | {ligne['duree_s']} | {ligne['message']} |"
         )

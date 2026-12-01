@@ -1,6 +1,4 @@
-# ------------------------------------------------------------------------------
-# Configuration Loki « single binary » — stockage filesystem, rétention 7 jours
-# ------------------------------------------------------------------------------
+# Configuration Loki « single binary » : stockage filesystem, rétention 7 jours
 auth_enabled: false
 
 server:

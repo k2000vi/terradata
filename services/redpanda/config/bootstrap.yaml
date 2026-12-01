@@ -1,7 +1,5 @@
-# ------------------------------------------------------------------------------
 # Propriétés du cluster, appliquées UNIQUEMENT à la création du cluster.
 # Ensuite : `rpk cluster config set <cle> <valeur>` puis reporter ici.
-# ------------------------------------------------------------------------------
 
 # --- Sécurité ---
 superusers: ["admin"]

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# ------------------------------------------------------------------------------
 # Initialisation Redpanda : topics, comptes SASL et ACL.
 # Relançable : chaque création est précédée d'un test d'existence.
 # Les identifiants admin viennent des variables RPK_* (compose.yml).
-# ------------------------------------------------------------------------------
 set -euo pipefail
 
 creer_topic() {

@@ -1,50 +1,37 @@
-# ADR 0006 — RLS côté Superset, alimentée par dbt
+# ADR 0006 : RLS côté Superset alimentée par dbt
 
-**Statut** : accepté · **Date** : 2026-10-31
+- **Statut** : accepté
+- **Date** : 2026-10-31
 
 ## Contexte
 
-Plusieurs territoires (collectivités, services) doivent consulter les mêmes indicateurs
-sans voir les données des autres. Trois façons classiques de l'obtenir :
+Plusieurs territoires (intercommunalités, services métiers) consultent les mêmes indicateurs tout en ne devant accéder qu'à leur propre périmètre géographique. Trois approches classiques existent :
 
-1. une base ou un schéma par client, avec autant de connexions et de dashboards ;
-2. des filtres « en dur » dans chaque graphique, par duplication des dashboards ;
-3. une règle de sécurité au niveau ligne (RLS) appliquée par l'outil de dataviz.
+1. isoler une base ou un schéma par structure, ce qui multiplie d'autant les connexions et les tableaux de bord ;
+2. dupliquer les tableaux de bord avec des filtres statiques par entité ;
+3. appliquer une règle de filtrage au niveau ligne (Row Level Security, RLS) dans l'outil de restitution.
 
 ## Décision
 
-Un seul dashboard, un seul jeu de datasets, et une règle **RLS Superset** sur le rôle
-`Territoire` :
+Un unique tableau de bord (`Mon territoire`) et un seul jeu de datasets sont partagés, associés à une règle RLS Superset appliquée au rôle `Territoire` :
 
 ```sql
 code_territoire IN (SELECT code_territoire FROM rls.perimetre_utilisateur
                     WHERE utilisateur = '{{ current_username() }}')
 ```
 
-La table `rls.perimetre_utilisateur` est **construite par dbt** (seed
-`perimetres_utilisateurs` → modèle `rls/perimetre_utilisateur`), testée (`unique`,
-`not_null`, `relationships` vers `dim_territoire`) et documentée comme n'importe quel
-modèle. Les marts exposent tous une colonne `code_territoire`.
+La table `rls.perimetre_utilisateur` est matérialisée par dbt à partir du seed `perimetres_utilisateurs`, couverte par des tests d'intégrité (`unique`, `not_null`, `relationships` vers `dim_territoire`) et documentée dans `dbt docs`. Tous les modèles du schéma `marts` concernés exposent la colonne `code_territoire`.
 
 ## Raisons
 
-- **Zéro duplication** : ajouter un territoire ou un droit = ajouter une ligne dans un
-  seed et relancer `dbt build`. Rien à cliquer dans Superset.
-- **Auditabilité** : les périmètres sont versionnés dans git, testés, visibles dans les
-  docs dbt, et la règle Superset est provisionnée par script (idempotent).
-- **Même moteur pour tous** : la RLS est injectée dans le SQL généré par Superset, donc
-  elle s'applique aux dashboards, à l'exploration et aux exports.
-- **Prêt pour le SSO** : quand Keycloak arrivera (J5), `current_username()` sera le
-  login OIDC ; la table de périmètre pourra être alimentée depuis l'annuaire plutôt
-  que depuis un seed, sans changer la règle.
+- **Maintenance centralisée** : accorder ou retirer un accès territorial revient à modifier le seed versionné (ou une future table issue d'un annuaire) puis à relancer `dbt build`, sans action manuelle dans l'interface Superset.
+- **Traçabilité** : les affectations d'accès sont suivies dans Git, testées à chaque build et appliquées dans Superset par un script idempotent (`scripts/superset_provisionner.py`).
+- **Couverture homogène** : Superset injecte le prédicat SQL sur toutes les requêtes du rôle concerné (tableaux de bord, exploration de graphiques et exports).
+- **Intégration OIDC directe** : `current_username()` correspond à l'identifiant Keycloak transmis lors de la connexion SSO ([ADR 0008](0008-keycloak-identite.md)).
 
 ## Conséquences
 
-- `ENABLE_TEMPLATE_PROCESSING` doit être activé dans Superset (Jinja dans les règles).
-- Le rôle `Territoire` reçoit les permissions de Gamma plus l'accès aux datasets des
-  marts ; il n'a pas SQL Lab (sinon un utilisateur pourrait interroger `brut`).
-- Une RLS protège l'accès via Superset, pas l'accès direct à PostgreSQL : le rôle
-  `superset_ro` reste le seul compte de la dataviz, en lecture seule.
-- Alternative écartée : RLS PostgreSQL (`CREATE POLICY`). Superset se connecte avec un
-  compte technique unique, PostgreSQL ne connaît donc pas l'utilisateur final ; il
-  faudrait propager l'identité par `SET LOCAL`, ce que Superset ne fait pas nativement.
+- L'option `ENABLE_TEMPLATE_PROCESSING` doit être active dans la configuration Superset pour évaluer la macro Jinja `current_username()`.
+- Le rôle `Territoire` reprend les droits de consultation standards sur les datasets `marts`, sans accès à SQL Lab afin d'interdire le requêtage libre hors datasets gouvernés.
+- Ce mécanisme protège la couche de visualisation mais pas un accès SQL direct à PostgreSQL : seul le compte technique `superset_ro` (lecture seule sur `marts` et `rls`) détient les identifiants de connexion.
+- Alternative écartée : politiques RLS natives PostgreSQL (`CREATE POLICY`). Superset ouvrant un pool de connexions sous un compte technique unique, PostgreSQL ne connaît pas l'utilisateur final sans propagation spécifique par `SET LOCAL`.

@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# RustFS — stockage objet compatible S3 (ADR 0015 : remplace MinIO, dont les
+# RustFS : stockage objet compatible S3 (ADR 0015 : remplace MinIO, dont les
 # images Docker ne sont plus publiées).
 #
 # Rôle : zone brute du lac de données. Chaque flow d'ingestion dépose une copie
@@ -9,7 +8,6 @@
 # Accès : API S3 sur s3.<domaine> (et 127.0.0.1:9000 pour les clients du poste),
 # console web sur rustfs.<domaine>. Le conteneur tourne sous l'utilisateur
 # 10001, d'où le conteneur de préparation des droits du volume.
-# ------------------------------------------------------------------------------
 services:
   rustfs-init:
     image: alpine:3.20

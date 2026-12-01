@@ -1,135 +1,61 @@
-# ADR 0019 — Agents de construction : une phrase → flow, modèles dbt, dashboard
+# ADR 0019 : Agents de construction : contrat de données, gabarits et validation humaine
 
 - **Statut** : accepté
 - **Date** : 2026-11-01
 
 ## Contexte
 
-Ajouter une source open data à la plateforme demande toujours les mêmes gestes : lire la
-source, écrire un flow Prefect qui la charge dans `brut`, un modèle `staging` qui type et
-renomme, un `mart` qui joint le référentiel communal, un `schema.yml` avec les tests, puis
-un dashboard Superset filtré par la RLS. Une demi-journée de travail répétitif, et autant
-d'occasions d'oublier une convention (noms snake_case, `code_territoire` pour la RLS,
-lineage OpenLineage, tests `not_null`/`unique`).
-
-L'assistant de l'[ADR 0017](0017-agent-mcp-chainlit.md) sait *lire* la plateforme. On veut
-maintenant qu'il *propose* du code, avec les mêmes contraintes : modèle local CPU de 4 Md
-de paramètres, rien ne sort du réseau Docker, et **un humain décide** avant que quoi que
-ce soit ne touche le dépôt ou la base.
+Intégrer une nouvelle source open data tabulaire dans la plateforme suit systématiquement la même séquence : inspecter le format source, écrire un flow Prefect d'archivage S3 et de chargement dans `brut`, créer la vue `staging` et la table `marts` dans dbt avec leurs tests `schema.yml`, puis configurer le tableau de bord Superset et sa règle RLS éventuelle. Ce travail répétitif se prête à l'automatisation, mais dans le cadre strict fixé par l'[ADR 0009](0009-ia-locale-cpu.md) et l'[ADR 0017](0017-agent-mcp-chainlit.md) : petit modèle local sur CPU, isolation réseau et interdiction d'appliquer du code généré sans relecture humaine.
 
 ## Décision
 
-### Le modèle écrit le contrat, pas le code
+### Séparation entre contrat de données et génération de code
 
-Un modèle de 4 Md génère mal du Python ou du SQL long et cohérent sur trois fichiers.
-On ne lui demande donc **pas** d'écrire le code : il produit un **contrat de données**
-(`contrat.yml`, Pydantic `ContratDonnees`) — sujet, source, colonnes typées, clé, colonne
-temporelle, colonne INSEE, mesures — à partir d'une **inspection automatique** de la source
-(`inspecter_source` : 512 Ko téléchargés, format détecté, types inférés). Le code est ensuite
-**instancié depuis des gabarits déterministes** (`assistant/construction/gabarits.py`) qui
-encodent nos conventions : flow Prefect avec cache, zone brute S3 et lineage ; `stg_` qui
-caste ; `fct_`/`dim_` qui joint `dim_commune` ; tests dbt ; spécification de dashboard.
+Demander à un modèle de 4 milliards de paramètres de rédiger librement plusieurs fichiers Python et SQL cohérents produit régulièrement des erreurs de syntaxe ou d'intégration. Le rôle du LLM est donc limité à l'analyse sémantique :
 
-Conséquences : le résultat est le même à chaque exécution pour un contrat donné, il est
-testable sans modèle (`--sans-modele`), et le modèle ne peut pas introduire d'import
-exotique ni d'appel réseau caché — il n'écrit pas de code.
+1. L'outil déterministe `inspecter_source` télécharge un échantillon (jusqu'à 512 Ko), détecte le format (CSV, JSON, GeoJSON, API Hub'Eau), infère les types, vérifie dans PostgreSQL et Marquez si un jeu de données similaire existe déjà, et enregistre une ébauche (`inspection.yml`).
+2. Le modèle affine cette ébauche (descriptions métiers en français, validation de la clé primaire, choix des colonnes de mesure) via `proposer_contrat`, qui fusionne ses ajouts avec `inspection.yml` afin d'éviter tout champ oublié et valide l'ensemble contre le schéma Pydantic `ContratDonnees` (`contrat.yml`).
+3. Des gabarits déterministes (`assistant/construction/gabarits.py`) génèrent ensuite le flow Prefect, l'entrée `deploiement.yml`, les modèles SQL `stg_` et `fct_`/`dim_`, le fichier `schema.yml` et la spécification `dashboard.json`.
 
-### Trois agents spécialisés, un chef de projet en Python
+Ce découpage garantit un code conforme aux conventions du projet, empêche l'injection d'imports non prévus et permet d'exécuter toute la chaîne sans LLM (`--sans-modele`) pour les tests et l'évaluation de référence.
 
-| Agent | Outils (serveur MCP `construction`) | Livrables |
+### Coordination Python de trois agents spécialisés
+
+| Agent | Outils autorisés (serveur MCP `construction`) | Fichiers produits |
 |---|---|---|
-| ingestion | `inspecter_source`, `exemple_contrat`, `proposer_contrat`, `generer_flow` | `contrat.yml`, `<sujet>.py`, `deploiement.yml` |
-| modélisation | `lire_contrat`, `generer_modeles_dbt`, `valider_proposition`, `ecrire_fichier_proposition` | `stg_<sujet>.sql`, `fct_/dim_<sujet>.sql`, `schema.yml` |
-| restitution | `lire_contrat`, `generer_dashboard` | `dashboard.json` |
+| `ingestion` | `inspecter_source`, `exemple_contrat`, `proposer_contrat`, `generer_flow` | `contrat.yml`, `<sujet>.py`, `deploiement.yml` |
+| `modelisation` | `lire_contrat`, `generer_modeles_dbt`, `valider_proposition`, `ecrire_fichier_proposition` | `stg_<sujet>.sql`, `fct_`/`dim_<sujet>.sql`, `schema.yml` |
+| `restitution` | `lire_contrat`, `generer_dashboard` | `dashboard.json` |
 
-Chaque agent est la boucle `agent.repondre` de l'ADR 0017 avec un prompt système dédié et
-ses seuls outils. Le **chef de projet** (`chef_de_projet.py`) n'est pas un modèle : c'est
-du Python qui enchaîne les agents, **vérifie** après chacun que les livrables attendus
-existent et passent la validation, relance l'agent avec les erreurs (3 essais), puis rédige
-`RAPPORT.md`. L'agent modélisation peut utiliser un modèle différent
-(`OLLAMA_MODELE_CODE`, par exemple `qwen2.5-coder:7b`) s'il doit retoucher du SQL.
+Le coordinateur (`assistant/construction/chef_de_projet.py`) est écrit en Python pur : il exécute chaque agent à tour de rôle, contrôle de manière déterministe la présence et la validité des livrables, relance l'agent avec le détail des erreurs en cas d'échec (jusqu'à 3 essais), puis assemble `RAPPORT.md`. Si des retouches SQL sont demandées à l'agent `modelisation`, un modèle spécialisé peut lui être affecté via `OLLAMA_MODELE_CODE` (par exemple `qwen2.5-coder:7b`).
 
-### Validation statique avant toute exécution
+### Validation statique à blanc
 
-Tout fichier écrit dans la proposition est validé **sans l'exécuter** :
+Chaque écriture dans une proposition déclenche immédiatement une vérification sans exécution :
 
-- flow : analyse `ast`, liste blanche de modules (`polars`, `prefect`, `flows.outils`…),
-  interdiction de `eval`, `exec`, `subprocess`, `os.system`, un seul `@flow` ;
-- SQL dbt : Jinja rendu avec de faux `ref`/`source` (réfs limitées aux modèles existants du
-  projet), puis **sqlglot** en dialecte PostgreSQL, un seul `SELECT` ;
-- `schema.yml` : chargé, colonnes cohérentes avec le contrat ;
-- dashboard : types de graphiques connus, colonnes existantes, `code_territoire` présent
-  si RLS.
+- **Flow Python** : analyse `ast`, liste blanche stricte de modules autorisés (`polars`, `prefect`, `flows.outils`), rejet de `eval`, `exec`, `subprocess` ou `os.system`, présence d'un unique décorateur `@flow`.
+- **Modèles SQL dbt** : substitution Jinja simulée (`ref` et `source` contrôlés contre les modèles existants du dépôt), puis parsing SQL en dialecte PostgreSQL via **`sqlglot`** (choisi plutôt que `dbt parse` pour ne pas alourdir l'image `mcp` de 300 Mo, le vrai `dbt build` intervenant lors de l'application).
+- **Contrat, `schema.yml` et `dashboard.json`** : cohérence des colonnes référencées, des types de graphiques et de la présence de `code_territoire` lorsque la RLS est activée.
 
-On a préféré sqlglot à `dbt parse` : l'image `mcp` n'embarque pas dbt (300 Mo de plus) et
-le vrai `dbt build` a lieu de toute façon à l'application.
+### Confinement des écritures et application côté hôte
 
-### Propositions confinées, application par l'humain
+Le conteneur `mcp` n'a accès ni à Git, ni au socket Docker, ni à l'arborescence du dépôt : l'écriture est restreinte au seul volume `propositions/<sujet>/` (noms de fichiers simples vérifiés après résolution de chemin). L'examen et la mise en service passent exclusivement par des commandes lancées par un humain sur le poste hôte :
 
-Les agents n'écrivent que dans `propositions/<sujet>/` (volume dédié, noms de fichiers
-seuls, extensions autorisées, chemin résolu puis vérifié). Rien n'est touché dans le dépôt,
-Prefect, PostgreSQL ou Superset. L'application est un script hôte explicite :
-
-```
-make construire SUJET=… URL=… [PARAMS="k=v"] [DESCRIPTION=…]   # les agents proposent
-make construire-revoir SUJET=…       # rapport, destinations, code, dashboard
-make construire-appliquer SUJET=…    # branche agent/<sujet>, copie, prefect deploy, ingestion, dbt build, Superset
-make construire-rejeter SUJET=…      # supprime la proposition
+```bash
+make construire SUJET=... URL=... [PARAMS="k=v"] [DESCRIPTION="..."]
+make construire-revoir SUJET=...       # affiche le rapport et les fichiers proposés
+make construire-appliquer SUJET=...    # crée la branche agent/<sujet> et déploie la chaîne
+make construire-rejeter SUJET=...      # supprime le dossier de proposition
 ```
 
-`construire_appliquer.py` crée la branche `agent/<sujet>` (arbre propre exigé), refuse
-d'écraser un fichier existant sans `--forcer`, ajoute le déploiement à `flows/prefect.yaml`,
-puis lance ingestion et `transformation-dbt` dans le worker et provisionne le dashboard en
-**ajoutant** au rôle `Territoire` l'accès au nouveau dataset et une règle RLS propre au sujet
-(la règle générale n'est jamais réécrite). Rien n'est commité : l'humain relit le `diff`.
+Dans Chainlit, la commande `/construire` exécute les trois agents et présente les étapes, puis rappelle aux membres du groupe `administrateurs` les commandes `make` à lancer côté hôte (aucun bouton d'application directe n'est exposé dans le conteneur web). Lors de l'application, `scripts/construire_appliquer.py` exige un arbre Git propre, crée la branche `agent/<sujet>`, enregistre le déploiement Prefect, lance l'ingestion et `transformation-dbt`, puis ajoute le nouveau dataset et sa règle RLS dédiée au rôle `Territoire` sans écraser les règles existantes, en laissant le commit final à l'opérateur après revue du `git diff`.
 
-### Évaluation rejouable
+### Évaluation reproductible
 
-`evaluation/sources.yml` liste trois sources de nature différente (API Hub'Eau de
-stations géolocalisées, API Hub'Eau de mesures datées, CSV national data.gouv).
-`make construire-evaluer` les rejoue avec et sans modèle et écrit `evaluation/resultats.json`
-(état, essais, durée par agent). Le mode sans modèle sert de référence : si les agents font
-moins bien que les gabarits seuls, le prompt ou l'outil est à corriger.
-
-Mesure de référence au moment de la décision (poste 6 vCPU, `qwen3:4b-instruct`, source
-`qualite_eau_potable`) : les trois agents réussissent en un essai chacun, en 412 s
-(ingestion, inspection comprise), 78 s (modélisation) et 80 s (restitution). Sans modèle,
-la même proposition est produite en quelques secondes : le modèle apporte les
-descriptions en français et le choix des colonnes de mesure, pas le code.
+Le fichier `evaluation/sources.yml` définit trois sources open data variées (stations géolocalisées Hub'Eau, chroniques datées Hub'Eau, fichier CSV national). La cible `make construire-evaluer` rejoue ces trois cas avec et sans modèle et consigne les durées et verdicts dans `evaluation/resultats.json` afin de détecter toute régression.
 
 ## Conséquences
 
-**Positives**
-
-- Une source ajoutée en quelques minutes, dans les conventions du projet, avec tests dbt,
-  lineage, RLS et dashboard, et une trace écrite (`RAPPORT.md`, branche git).
-- Zéro exécution de code généré avant relecture ; les validations sont des tests unitaires
-  (`tests/test_construction.py`, 22 tests, sans réseau ni modèle).
-- Le serveur `construction` est un serveur MCP ordinaire : un IDE peut l'utiliser.
-
-**Négatives / limites**
-
-- Les gabarits couvrent le cas « une table plate, éventuellement datée et géolocalisée ».
-  Une source relationnelle (plusieurs entités) ou une API paginée par curseur demande une
-  écriture manuelle. C'est assumé : mieux vaut un générateur fiable sur 80 % des cas.
-- Le contrat proposé par inspection est parfois naïf (une altitude classée « mesure »,
-  une clé non unique). Le modèle corrige une partie de ces cas ; le `RAPPORT.md` liste ce
-  que l'humain doit vérifier.
-- L'hypertable TimescaleDB n'est pas créée par le flow généré : c'est une décision de
-  volumétrie laissée à l'humain.
-
-## Écarts avec la feuille de route initiale
-
-- Génération par **gabarits + contrat** plutôt que code écrit librement par le modèle
-  (fiabilité d'un 4 Md).
-- La branche git est créée **côté hôte à l'application**, pas par les agents (le conteneur
-  `mcp` n'a ni git ni accès au dépôt).
-- Validation SQL par **sqlglot** plutôt que `dbt parse` (voir ci-dessus).
-- Dans Chainlit, la commande `/construire` lance les agents et montre leurs étapes, mais le
-  bouton « Appliquer » prévu n'existe pas : l'application a besoin de git, de `docker exec`
-  et du dépôt, que le conteneur n'a pas. Les administrateurs voient les commandes `make` à
-  lancer sur le poste hôte ; les autres groupes voient seulement le compte rendu.
-- Pas de `MODELE_FOURNISSEUR=openai-compatible` : hors périmètre tant que le modèle local
-  suffit ; `OLLAMA_MODELE_CODE` permet déjà de changer de modèle pour l'agent modélisation.
-- Un petit modèle oublie des champs du contrat : `proposer_contrat` complète ce qui manque
-  depuis l'ébauche de l'inspection (`inspection.yml`), et fusionne les colonnes par nom.
+- Intégration rapide des sources tabulaires standards (éventuellement datées et géolocalisées) avec tests, lignage et RLS homogènes, couverte hors ligne par `tests/test_construction.py`.
+- Périmètre volontairement borné des gabarits : les API nécessitant une pagination par curseur complexe, les schémas multi-tables imbriqués ou le choix de convertir une table volumineuse en hypertable TimescaleDB restent du ressort d'une implémentation ou d'une retouche manuelle.
+- L'heuristique d'inspection pouvant classer à tort un identifiant numérique ou une altitude parmi les mesures, `RAPPORT.md` liste explicitement les points que le relecteur humain doit valider avant application.

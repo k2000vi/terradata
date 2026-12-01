@@ -77,7 +77,7 @@ def ajouter_dataset_au_role(client: ClientSuperset, nom_role: str, id_dataset: i
 
 def regle_rls_du_sujet(client: ClientSuperset, sujet: str, id_role: int, id_dataset: int) -> None:
     """Règle RLS dédiée au sujet : même clause que la règle générale, table du sujet seulement."""
-    nom = f"Périmètre territorial — {sujet}"
+    nom = f"Périmètre territorial : {sujet}"
     client.creer_ou_mettre_a_jour(
         "rowlevelsecurity",
         "name",

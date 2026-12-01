@@ -1,6 +1,6 @@
 """Ingestion de la Base Adresse Nationale (BAN) par département.
 
-Source : https://adresse.data.gouv.fr/data/ban/adresses/latest/csv/ — un CSV gzip
+Source : https://adresse.data.gouv.fr/data/ban/adresses/latest/csv/ : CSV gzip
 par département (~10 Mo, ~300 000 lignes pour la Dordogne).
 Cible : `brut.adresses`.
 """

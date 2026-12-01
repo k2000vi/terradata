@@ -1,11 +1,9 @@
-# ------------------------------------------------------------------------------
-# Debezium (Kafka Connect) — capture des changements PostgreSQL (CDC)
+# Debezium (Kafka Connect) : capture des changements PostgreSQL (CDC)
 #
 # Lit la publication `debezium_interventions` (schéma operationnel) via le
 # décodage logique pgoutput et publie chaque INSERT/UPDATE/DELETE dans le topic
 # `cdc.operationnel.interventions` de Redpanda. Le connecteur est enregistré
 # par `debezium-connecteur` à partir de connecteur-interventions.json.
-# ------------------------------------------------------------------------------
 x-jaas: &jaas 'org.apache.kafka.common.security.scram.ScramLoginModule required username="debezium" password="${REDPANDA_DEBEZIUM_MDP}";'
 
 services:

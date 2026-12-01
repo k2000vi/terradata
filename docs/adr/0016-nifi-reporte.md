@@ -1,42 +1,27 @@
-# ADR 0016 — NiFi reporté : Prefect + Polars couvrent l'ingestion
+# ADR 0016 : Report d'Apache NiFi au profit de Prefect et Polars
 
 - **Statut** : accepté
 - **Date** : 2026-10-31
 
 ## Contexte
 
-Le plan prévoyait Apache NiFi au jalon 4 pour l'ingestion « visuelle » des sources
-externes (API, fichiers, FTP). Au moment de ce jalon, l'ingestion est déjà assurée par
-des flows Prefect en Polars : trois sources open data, cache local, archivage Parquet dans
-la zone brute, écriture PostgreSQL, hypertables Timescale, le tout testé et planifié.
+Apache NiFi avait été envisagé initialement pour gérer de façon visuelle la collecte des données externes (API REST, fichiers plats, transferts distants). Or les flux d'ingestion de la plateforme sont déjà couverts de bout en bout par des flows Prefect appuyés sur Polars ([ADR 0004](0004-polars-et-adbc.md), [ADR 0005](0005-prefect-orchestration.md)) : mise en cache locale, archivage Parquet sur RustFS, chargement PostgreSQL via ADBC, création d'hypertables TimescaleDB et émission du lignage OpenLineage.
 
-NiFi apporterait une interface graphique de flux et un large catalogue de processeurs,
-au prix de 2 à 3 Go de RAM (JVM), d'un second modèle de déploiement (templates ou NiFi
-Registry) et d'une deuxième façon de faire la même chose.
+Ajouter NiFi introduirait une interface graphique et un riche catalogue de connecteurs, mais au prix d'une empreinte JVM de 2 à 3 Go de RAM, d'un mode de versionnement séparé (NiFi Registry) et d'une seconde technologie d'ingestion à maintenir.
 
 ## Décision
 
-NiFi est **reporté au jalon 7** (gouvernance), et n'y sera ajouté que si un besoin concret
-le justifie : source nécessitant un protocole non trivial (SFTP avec reprise, MQTT, écoute
-de répertoire) ou démonstration explicite d'un outil low-code auprès d'un public non
-développeur.
+Apache NiFi n'est pas déployé dans la pile actuelle. Toute source batch entre par un flow Python versionné sous `flows/ingestion/`.
 
-D'ici là, toute nouvelle source entre par un flow Prefect dans `flows/ingestion/`.
+NiFi ne sera introduit, dans un profil Compose optionnel dédié, que si un besoin opérationnel précis dépasse le cadre simple de Prefect : collecte multi-protocoles avec gestion fine des reprises (SFTP, MQTT, surveillance continue de répertoires) ou exploitation directe des flux d'acquisition par des profils ne développant pas en Python.
 
 ## Raisons
 
-- Principe 1 du projet : **un rôle par outil, pas de doublon**. Deux ingestions, c'est
-  deux endroits où chercher une panne.
-- Budget RAM : 16 Go au total ; le profil `streaming` ajouté à ce jalon (Redpanda, Debezium,
-  Bytewax) consomme déjà ≈ 2,5 Go. NiFi ferait basculer la plateforme hors du poste cible.
-- Les flows Prefect sont versionnés, testés avec `pytest`, et leur lineage sera capté par
-  Marquez (jalon 7) ; un flux NiFi se versionne mal et se teste mal.
+- **Non-recouvrement des outils** : faire cohabiter deux moteurs d'ingestion complique le diagnostic en cas d'incident et disperse la configuration des accès.
+- **Budget mémoire** : sur une cible de 16 Go de RAM, les profils `streaming` ou `ia` occupent déjà plusieurs gigaoctets ; économiser la JVM de NiFi préserve la capacité à faire tourner l'essentiel sur un seul poste.
+- **Testabilité et lignage** : un flow Python se valide avec `pytest` et `ruff` en intégration continue et émet directement ses événements vers Marquez ([ADR 0011](0011-dbt-docs-et-marquez.md)), là où les graphes NiFi restent plus lourds à tester hors environnement.
 
 ## Conséquences
 
-- Les variables et bases préparées pour NiFi (`nifi`, `nifi_registry` dans
-  `services/postgresql/init/01_creer_bases.sh`) sont conservées : elles ne coûtent rien et
-  évitent une réinitialisation du volume si NiFi arrive plus tard.
-- Le README et la feuille de route ne listent plus NiFi dans le jalon 4.
-- Cette décision est réversible : NiFi s'ajoute comme n'importe quel service, par un
-  `services/nifi/compose.yml` sous un profil dédié.
+- Le rôle et la base `nifi_registry` déclarés dans `services/postgresql/init/01_creer_bases.sh` sont conservés en réserve : leur coût à vide est nul et leur présence évitera d'avoir à réinitialiser le volume PostgreSQL si un profil `nifi` est ajouté ultérieurement.
+- L'ajout futur de NiFi resterait non intrusif, sous la forme d'un dossier autonome `services/nifi/compose.yml`.

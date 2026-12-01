@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# terradata — fichier Compose racine
+# terradata : fichier Compose racine
 #
 # Chaque service vit dans `services/<nom>/compose.yml` et est assemblé ici par
 # `include`. `project_directory: .` garantit que les chemins relatifs et le
@@ -19,7 +18,6 @@
 #   ml            MLflow (~0,8 Go, ADR 0024) : suivi des entraînements et registre de modèles ;
 #                 l'entraînement et la prédiction sont des flows Prefect
 #   (à venir)     ingestion (NiFi, ADR 0016)
-# ------------------------------------------------------------------------------
 name: terradata
 
 include:

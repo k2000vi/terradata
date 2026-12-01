@@ -1,8 +1,6 @@
-# ------------------------------------------------------------------------------
-# PostgreSQL 16 — instance unique, une base et un utilisateur par service
+# PostgreSQL 16 : instance unique, une base et un utilisateur par service
 # Image timescaledb-ha : TimescaleDB + PostGIS + pgvector déjà compilés (ADR 0007).
 # Les bases sont créées au premier démarrage par `init/01_creer_bases.sh` (ADR 0013).
-# ------------------------------------------------------------------------------
 services:
   postgresql:
     image: timescale/timescaledb-ha:${VERSION_POSTGRESQL}

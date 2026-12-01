@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# Atelier d'exploration — JupyterLab (profil atelier, ADR 0021)
+# Atelier d'exploration : JupyterLab (profil atelier, ADR 0021)
 #
 # Un endroit pour regarder une donnée AVANT de l'industrialiser : un noyau
 # Python avec DuckDB (zone brute S3), Polars, SQLAlchemy vers `analytic`
@@ -13,7 +12,6 @@
 # Accès : jupyter.<domaine>, derrière oauth2-proxy (groupe `administrateurs`).
 # L'authentification propre de Jupyter est désactivée (pas de token) : seul
 # Traefik + SSO y donne accès, le port 8888 n'est pas publié.
-# ------------------------------------------------------------------------------
 services:
   jupyter:
     image: terradata/jupyter:latest

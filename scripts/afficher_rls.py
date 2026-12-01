@@ -14,7 +14,7 @@ def main() -> None:
     url = url_service_simple("superset", env) + "/superset/dashboard/mon-territoire/"
     mot_de_passe = env.get("KEYCLOAK_DEMO_MDP", "(KEYCLOAK_DEMO_MDP absent du .env)")
 
-    print("\nDémonstration RLS — un dashboard, trois territoires\n")
+    print("\nDémonstration RLS : un dashboard, trois territoires\n")
     print(f"  Dashboard : {url}\n")
     for utilisateur, (_, territoire) in COMPTES_DEMO.items():
         print(f"  {utilisateur.ljust(16)} {territoire.ljust(18)} mot de passe : {mot_de_passe}")

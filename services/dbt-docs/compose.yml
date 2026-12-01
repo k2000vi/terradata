@@ -1,7 +1,5 @@
-# ------------------------------------------------------------------------------
-# Documentation dbt — site statique généré par `dbt docs generate` (flow
+# Documentation dbt : site statique généré par `dbt docs generate` (flow
 # transformation-dbt) dans dbt/target, servi par nginx derrière Traefik.
-# ------------------------------------------------------------------------------
 services:
   dbt-docs:
     image: nginx:${VERSION_NGINX:-1.27-alpine}

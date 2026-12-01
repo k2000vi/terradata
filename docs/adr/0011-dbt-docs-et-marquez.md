@@ -1,60 +1,37 @@
-# ADR 0011 — dbt docs + Marquez (OpenLineage) plutôt qu'OpenMetadata ou DataHub
+# ADR 0011 : dbt docs et Marquez (OpenLineage) pour la documentation et le lignage
 
 - **Statut** : accepté
 - **Date** : 2026-11-01
 
 ## Contexte
 
-Une plateforme data doit pouvoir répondre à deux questions sans ouvrir le code :
-« que contient cette table et d'où vient-elle ? » (catalogue) et « si cette source tombe,
-quels dashboards sont touchés ? » (lineage). Les catalogues d'entreprise (OpenMetadata,
-DataHub, Amundsen) couvrent les deux mais réclament Elasticsearch/OpenSearch, un broker,
-plusieurs Go de RAM et un travail de connecteurs. Sur une machine de 32 Go déjà partagée
-entre une douzaine de services, c'est disproportionné.
+Exploiter la plateforme suppose de pouvoir répondre rapidement à deux questions complémentaires : connaître le schéma, la description et les tests d'une table donnée, et retracer ses dépendances amont et aval entre l'ingestion, les transformations et la restitution. Les portails de gouvernance complets (OpenMetadata, DataHub) demandent un moteur d'indexation et plusieurs gigaoctets de RAM, ce qui est trop lourd pour être imposé dès le socle minimal.
 
 ## Décision
 
-Deux outils légers, chacun sur son périmètre :
+La documentation technique et le lignage d'exécution sont couverts par deux briques légères :
 
-- **dbt docs** (déjà produit par `dbt docs generate --static`) sert de **catalogue** : colonnes,
-  descriptions, tests, graphe des modèles. Exposé par un Nginx minimal sur `docs.<domaine>`.
-- **Marquez** (implémentation de référence d'**OpenLineage**) sert de **lineage d'exécution**,
-  dans le profil `gouvernance` :
-  - les flows Prefect d'ingestion émettent un événement `START`/`COMPLETE` par run
-    (`flows/outils/lineage.py`) avec en entrée l'API source et en sorties l'objet Parquet
-    du lac et la table `brut` ;
-  - le flow de transformation lance `dbt-ol build` (wrapper `openlineage-dbt`), qui publie
-    un job par modèle et par test avec les colonnes des datasets ;
-  - les namespaces de datasets sont normalisés (`postgres://postgresql:5432`, `s3://brut`,
-    `https://geo.api.gouv.fr`) pour que les jobs dbt et Prefect se rejoignent sur les mêmes
-    tables.
+- **`dbt docs`** (généré en mode statique par `dbt docs generate --static` et servi par un conteneur Nginx minimal sur `docs.<domaine>`) expose dans le profil `core` le dictionnaire des modèles, les colonnes, les tests et le graphe déclaratif dbt.
+- **Marquez** (implémentation de référence du standard **OpenLineage**) assure le suivi du lignage d'exécution au sein du profil `gouvernance` :
+  - chaque flow Prefect d'ingestion émet un événement `START` et `COMPLETE` (`flows/outils/lineage.py`) reliant la source HTTP, le fichier Parquet écrit sur S3 et la table `brut` alimentée ;
+  - le flow de transformation exécute `dbt-ol build` (`openlineage-dbt`), publiant un job par modèle et par test avec le détail des colonnes ;
+  - les espaces de noms sont harmonisés (`postgres://postgresql:5432`, `s3://brut`, domaines HTTP sources) afin que le graphe relie sans rupture les jobs Prefect et les modèles dbt.
 
-L'émission est **optionnelle** : si `OPENLINEAGE_URL` est absente ou si Marquez ne répond pas
-(test socket de deux secondes), les flows continuent sans lineage et le journal l'indique.
+Si `OPENLINEAGE_URL` n'est pas joignable (test socket de deux secondes lorsque le profil `gouvernance` est arrêté), les flows s'exécutent normalement via `dbt` standard sans émettre d'événement. Pour les besoins de recherche métier plein texte et de glossaire, OpenMetadata est proposé séparément dans un profil optionnel plus lourd ([ADR 0018](0018-openmetadata-profil-catalogue.md)).
 
 ## Raisons
 
-| Option | RAM à vide | Dépendances | Lineage colonne | Standard |
+| Solution | RAM au repos | Services requis | Niveau de lignage | Standard |
 |---|---|---|---|---|
-| OpenMetadata | ~4 Go | OpenSearch, MySQL/PG, Airflow | oui | propriétaire + OpenLineage partiel |
-| DataHub | ~6 Go | Kafka, Elasticsearch, MySQL/PG | oui | propriétaire |
-| Marquez | ~500 Mo | PostgreSQL (base dédiée sur l'instance partagée) | niveau dataset + schémas | OpenLineage natif |
-| dbt docs seul | ~10 Mo | aucune | graphe de modèles seulement | — |
+| DataHub | ~6 Go | Kafka, Elasticsearch, base relationnelle | colonne | format propre |
+| OpenMetadata | ~3,5 Go | OpenSearch, PostgreSQL | colonne (déclaratif) | API propre + connecteurs |
+| Marquez | ~500 Mo | base dédiée sur l'instance PostgreSQL existante | dataset et schémas observés à chaque run | OpenLineage natif |
+| `dbt docs` seul | ~10 Mo | Nginx statique | modèles dbt uniquement (sans les flows amont ni S3) | artefacts JSON dbt |
 
-OpenLineage est le standard d'échange adopté par Airflow, Dagster, Spark, dbt, Flink :
-les événements produits ici seraient relus tels quels par un catalogue d'entreprise si le
-projet devait y migrer. Marquez est donc un investissement réversible.
+S'appuyer sur OpenLineage garantit que l'instrumentation intégrée aux flows restera compatible sans réécriture avec d'autres outils compatibles du marché.
 
 ## Conséquences
 
-- Une base `marquez` de plus sur l'instance PostgreSQL unique (ADR 0013).
-- Le worker Prefect embarque `openlineage-python` et `openlineage-dbt` ; `dbt-ol` remplace
-  `dbt` quand Marquez est joignable, sinon `dbt` nu.
-- `dbt deps` est exécuté avant chaque build (le projet dépend désormais de
-  `dbt_expectations`), le dossier `dbt_packages/` est ignoré par git.
-- `make demo-lineage` démarre le profil `gouvernance`, rejoue ingestion + dbt et affiche jobs
-  et datasets via `scripts/afficher_lineage.py` ; l'interface graphique est sur
-  `lineage.<domaine>` (SSO administrateurs).
-- Le lineage des objets S3 est par **fichier** (un objet par run) : Marquez accumule donc un
-  dataset par exécution côté lac. C'est accepté pour une démo ; une normalisation par
-  préfixe de source serait la première amélioration.
+- Ajout d'une base dédiée `marquez` sur l'instance PostgreSQL partagée ([ADR 0013](0013-instance-postgresql-unique.md)) et des paquets `openlineage-python` et `openlineage-dbt` dans l'image du worker Prefect.
+- La cible `make demo-lineage` démarre le profil `gouvernance`, relance la transformation tracée et synthétise le graphe via `scripts/afficher_lineage.py` ; l'interface web est accessible sur `lineage.<domaine>` (groupe `administrateurs`).
+- Côté stockage objet S3, chaque exécution créant un fichier Parquet horodaté distinct, Marquez enregistre une entrée de dataset par fichier. Un regroupement par préfixe de source constituerait l'évolution naturelle en cas d'historique volumineux.

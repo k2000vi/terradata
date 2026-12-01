@@ -1,8 +1,6 @@
-# ------------------------------------------------------------------------------
-# terradata — commandes d'exploitation
+# terradata : commandes d'exploitation
 # `make` ou `make aide` liste les cibles. Fonctionne sous Linux, macOS et Windows
 # (GNU make + Docker Desktop) : les recettes n'utilisent que docker et python.
-# ------------------------------------------------------------------------------
 COMPOSE := docker compose
 PYTHON  := python -X utf8
 

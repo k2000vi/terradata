@@ -1,26 +1,22 @@
-# Secrets chiffrés (sops + age)
+# Gestion des secrets chiffrés (`sops` + `age`)
 
-Ce dossier ne contient **jamais de secret en clair**. Il accueille :
+Ce répertoire ne stocke aucun secret en clair. Il est prévu pour contenir deux fichiers :
 
-| Fichier | Versionné ? | Rôle |
+| Fichier | Suivi par Git | Rôle |
 |---|---|---|
-| `env.enc.env` | oui | copie chiffrée du `.env` (valeurs chiffrées, clés lisibles) |
-| `age.key` | **non** (`.gitignore`) | clé privée age du détenteur, à sauvegarder hors du dépôt |
+| `env.enc.env` | oui | Copie du fichier `.env` dont seules les valeurs sont chiffrées (les noms de variables restent lisibles dans les diffs Git) |
+| `age.key` | non (`.gitignore`) | Clé privée `age` locale, à conserver hors du dépôt (gestionnaire de mots de passe ou support sécurisé) |
 
-## Utilisation
+## Commandes courantes
 
 ```bash
 make secrets-cles        # génère secrets/age.key une seule fois
-make secrets-chiffrer    # .env -> secrets/env.enc.env (à commiter)
-make secrets-dechiffrer  # secrets/env.enc.env -> .env (sur un nouveau poste, avec la même clé)
+make secrets-chiffrer    # chiffre .env vers secrets/env.enc.env
+make secrets-dechiffrer  # restaure .env depuis secrets/env.enc.env sur un autre poste
 ```
 
-Sur un autre poste : copier `age.key` dans `secrets/` (ou exporter `SOPS_AGE_KEY_FILE`), puis
-`make secrets-dechiffrer`.
+Pour restaurer la configuration sur une nouvelle machine, déposer `age.key` dans `secrets/` (ou définir la variable `SOPS_AGE_KEY_FILE`), puis exécuter `make secrets-dechiffrer`.
 
-## Pourquoi sops + age plutôt que Vault ?
+## Choix technique
 
-Un coffre-fort (Vault, OpenBao) est un service supplémentaire à héberger, sauvegarder et
-dérouler : disproportionné pour une plateforme mono-machine. sops chiffre les valeurs d'un
-fichier dotenv/YAML en gardant les clés lisibles (diff Git exploitable) ; age est un format de
-chiffrement moderne sans configuration. Voir `docs/adr/0012-secrets-sops-age.md`.
+Déployer et maintenir un coffre-fort dédié (HashiCorp Vault ou OpenBao : démon résident, déverrouillage, sauvegardes) est surdimensionné tant qu'il n'y a pas de rotation dynamique de secrets à chaud. Le couple `sops` + `age` chiffre les fichiers d'environnement statiques sans service additionnel tout en gardant l'historique des clés vérifiable dans Git. Voir l'[ADR 0012](../docs/adr/0012-secrets-sops-age.md) pour le détail.

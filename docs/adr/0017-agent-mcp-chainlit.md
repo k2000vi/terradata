@@ -1,135 +1,61 @@
-# ADR 0017 — Assistant conversationnel : serveurs MCP + Chainlit
+# ADR 0017 : Assistant conversationnel : serveurs MCP internes et Chainlit
 
 - **Statut** : accepté
 - **Date** : 2026-11-01
 
 ## Contexte
 
-Le profil `ia` ([ADR 0009](0009-ia-locale-cpu.md)) répond déjà à des questions sur la
-*documentation* (RAG). Il manque un moyen d'interroger la *plateforme elle-même* en langage
-naturel : « quelles sont les communes les plus peuplées ? », « le dernier build dbt est-il
-passé ? », « que contient le tableau de bord Mon territoire ? », « relance la
-transformation ». Ces réponses sont dispersées dans quatre outils (PostgreSQL, dbt, Prefect,
-Superset), chacun avec son interface.
+Au-delà de la recherche documentaire par RAG ([ADR 0009](0009-ia-locale-cpu.md)), un opérateur ou un lecteur métier a besoin d'interroger l'état réel de la plateforme en langage naturel : consulter un indicateur dans `marts`, vérifier le résultat du dernier `dbt build`, contrôler les dernières exécutions Prefect ou lister les tableaux de bord disponibles. Ces informations sont réparties entre PostgreSQL, les artefacts dbt, l'API Prefect et l'API Superset.
 
-Contraintes : modèle local CPU de 4 Md de paramètres (contexte limité, raisonnement
-modeste), aucune donnée ne sort du réseau Docker, et un assistant qui *agit* sur la
-plateforme doit rester sous contrôle humain.
+Trois contraintes encadrent ce composant : l'exécution repose sur un petit modèle local de 4 milliards de paramètres sur CPU (fenêtre de contexte réduite), aucune donnée ne quitte le réseau Docker, et toute action modifiant l'état de la plateforme doit exiger une validation humaine.
 
 ## Décision
 
-### Quatre serveurs MCP, une seule image, un seul port
+### Regroupement de serveurs FastMCP dans un service ASGI unique
 
-Le [Model Context Protocol](https://modelcontextprotocol.io) standardise la façon dont un
-modèle découvre et appelle des outils. Chaque brique expose ses outils dans un serveur
-FastMCP (SDK Python `mcp` 1.x), montés sous un préfixe d'une même application Starlette
-(`assistant/serveurs_mcp/serveur.py`, service `mcp`, port interne 8000) :
+Le protocole [Model Context Protocol (MCP)](https://modelcontextprotocol.io) normalise la découverte et l'appel d'outils par un modèle. Plutôt que de multiplier les conteneurs, chaque brique expose un serveur FastMCP (SDK Python `mcp`) monté sous son propre chemin au sein d'une même application Starlette (`assistant/serveurs_mcp/serveur.py`, service interne `mcp` sur le port 8000).
 
-| Préfixe | Outils | Portée |
+Les quatre serveurs du socle conversationnel couvrent les opérations courantes (complétés par les serveurs d'analyse d'impact, de gouvernance ML et de construction décrits dans les [ADR 0019](0019-agents-de-construction.md), [0020](0020-assistant-augmente.md) et [0024](0024-mlflow-profil-ml.md)) :
+
+| Chemin MCP | Outils exposés | Périmètre |
 |---|---|---|
-| `/postgresql` | `lister_tables`, `decrire_table`, `executer_requete_lecture` | rôle `assistant`, `SELECT` sur `marts` uniquement |
-| `/dbt` | `lister_modeles`, `decrire_modele`, `dernier_build`, `rechercher_modele` | artefacts `target/` du worker (manifest, run_results, catalog), montés en lecture seule |
-| `/prefect` | `lister_deploiements`, `lister_executions`, `detail_execution`, `lancer_deploiement` | API Prefect interne |
-| `/superset` | `lister_dashboards`, `lister_jeux_de_donnees`, `detail_dashboard` | API REST, compte de service |
+| `/postgresql` | `lister_tables`, `decrire_table`, `executer_requete_lecture` | Rôle PostgreSQL `assistant`, requêtes `SELECT` sur `marts` |
+| `/dbt` | `lister_modeles`, `decrire_modele`, `dernier_build`, `rechercher_modele` | Lecture seule des artefacts `target/` (`manifest.json`, `run_results.json`, `catalog.json`) |
+| `/prefect` | `lister_deploiements`, `lister_executions`, `detail_execution`, `lancer_deploiement` | API REST Prefect interne |
+| `/superset` | `lister_dashboards`, `lister_jeux_de_donnees`, `dashboards_utilisant`, `detail_dashboard` | API REST Superset en consultation |
 
-Transport **Streamable HTTP sans état** : une session par appel, pas de mémoire côté
-serveur, donc rien à redémarrer et un seul conteneur à surveiller (`/sante`). Le service
-n'est **pas exposé par Traefik** : il n'est joignable que depuis le réseau Docker, par
-l'assistant ou par un IDE qu'on y raccorderait.
+Le transport utilise **Streamable HTTP sans état** (`stateless_http=True`), avec une sonde globale sur `/sante`. Le conteneur `mcp` n'est pas publié sur Traefik : seuls l'application Chainlit (ou un environnement de développement raccordé au réseau Docker) peuvent l'atteindre.
 
-### Lecture seule par défaut, actions sous confirmation
+### Lecture seule par défaut et défense en profondeur
 
-- Chaque outil porte une annotation MCP `readOnlyHint`. Treize outils sur quatorze sont en
-  lecture seule.
-- Le seul outil qui agit, `prefect__lancer_deploiement`, est limité à une **liste blanche**
-  (`ASSISTANT_DEPLOIEMENTS_AUTORISES`) et déclenche une **demande de confirmation** dans
-  l'interface (ou exige `--oui` en ligne de commande). Un refus est renvoyé au modèle comme
-  résultat, avec consigne de ne pas réessayer.
-- Le serveur PostgreSQL applique une **défense en profondeur** : rôle `assistant` sans
-  droit d'écriture, transaction `read only`, `statement_timeout` 15 s, et un filtre
-  syntaxique qui n'accepte qu'un unique `SELECT`/`WITH` sans mot-clé d'écriture ni fonction
-  dangereuse (`pg_sleep`, `pg_read_file`…). Le résultat est plafonné à 100 lignes.
+- Chaque outil déclare explicitement son annotation MCP `readOnlyHint`. Sur l'ensemble des outils ouverts à la discussion, seul `prefect__lancer_deploiement` effectue une action : il vérifie que la cible figure dans la liste blanche `ASSISTANT_DEPLOIEMENTS_AUTORISES` et déclenche une demande de confirmation dans l'interface (ou requiert `--oui` en CLI). En cas de refus, l'agent reçoit l'annulation comme résultat et n'effectue pas de nouvelle tentative.
+- L'accès SQL empile trois verrous indépendants : un rôle PostgreSQL `assistant` dépourvu de tout droit d'écriture, une session ouverte avec `default_transaction_read_only=on` et `statement_timeout=15000`, et un validateur syntaxique (`verifier_requete_lecture`) qui rejette les instructions multiples, les mots-clés d'écriture et les fonctions système sensibles (`pg_sleep`, `pg_read_file`, etc.). Les réponses sont limitées à 100 lignes.
 
-### Boucle d'agent minimaliste, testable sans modèle
+### Boucle d'agent légère et interface Chainlit sous OIDC
 
-`assistant/agent.py` ne dépend ni de Chainlit ni d'Ollama : le modèle, l'exécuteur
-d'outils et la fonction de confirmation sont injectés. La boucle se borne à
-`ASSISTANT_MAX_ITERATIONS` tours (6 par défaut) puis force une conclusion sans outils. Les
-noms d'outils sont préfixés `serveur__outil` pour le modèle (unicité entre serveurs) et les
-résultats sont tronqués à 3 000 caractères pour tenir dans le contexte de 8 k jetons.
+Le module `assistant/agent.py` (~180 lignes, sans dépendance à LangChain ou LlamaIndex) orchestre les appels par injection de dépendances afin de rester testable hors ligne avec un modèle simulé (`tests/test_assistant.py`). Il préfixe les outils sous la forme `serveur__outil`, tronque les sorties volumineuses à 3 000 caractères et borne chaque question à `ASSISTANT_MAX_ITERATIONS` tours (6 par défaut).
 
-Pas de framework d'agent (LangChain, LlamaIndex, smolagents) : la boucle fait 150 lignes,
-se lit en entier et se teste avec un faux modèle (`tests/test_assistant.py`).
-
-### Chainlit derrière Keycloak
-
-L'interface est **Chainlit** (Python, open source) : authentification OIDC Keycloak native
-(client `assistant`, callback `/auth/oauth/keycloak/callback`), filtrage des groupes
-`administrateurs` et `territoires` dans `oauth_callback`, affichage de chaque appel d'outil
-comme une étape repliable, confirmation d'action par boutons. L'ajout de serveurs MCP par
-l'utilisateur est désactivé dans la configuration : ceux de la plateforme sont fixés.
-
-Alternatives écartées : Open WebUI (riche mais orienté « chat avec un modèle », les outils
-MCP passent par un proxy `mcpo` supplémentaire, image lourde) ; Streamlit (pas de notion
-d'étapes ni d'authentification OIDC intégrée) ; LibreChat (Node/Mongo, trop lourd pour
-16 Go).
+L'interface web repose sur **Chainlit** : connexion OIDC directe sur Keycloak, restriction aux groupes `administrateurs` et `territoires`, affichage repliable de chaque appel d'outil et boutons de confirmation. L'enregistrement de serveurs MCP externes par l'utilisateur final est désactivé.
 
 ## Raisons
 
-### Pourquoi pas les serveurs MCP des éditeurs ?
+### Développement de serveurs MCP dédiés plutôt que serveurs tiers génériques
 
-| Service | MCP existant | Ce qui bloque pour terradata |
+| Brique | État des serveurs MCP tiers | Limite pour `terradata` |
 |---|---|---|
-| dbt | `dbt-mcp` (dbt Labs) | Pensé pour dbt Cloud (Semantic Layer, Discovery API). Le mode dbt Core exécute `dbt run/build/test` **en écriture** via la CLI : il faut dbt, `profiles.yml` et les identifiants dans le conteneur MCP. Pas de notion de lecture seule. |
-| Prefect | aucun officiel ; projets communautaires | Maintenance variable, outils très larges (pause, annulation, suppression de déploiements…), aucune liste blanche. |
-| Superset | aucun officiel ; projets communautaires | Exposent souvent `execute_sql` via SQL Lab avec le compte configuré : contourne la RLS, écriture possible si le compte le permet. |
-| PostgreSQL | `server-postgres` (Anthropic, **archivé**), Postgres MCP Pro, Supabase… | Génériques (toutes bases, tous schémas), runtime Node ou dépendances lourdes ; la lecture seule dépend d'eux, pas de nous. |
+| dbt | `dbt-mcp` (dbt Labs) | Orienté dbt Cloud ou exécution CLI `dbt run/build` en écriture, nécessitant d'embarquer dbt et les identifiants base dans le conteneur MCP |
+| Prefect | Projets communautaires | Maintenance hétérogène, surface d'action trop large (suppression, pause) sans mécanisme de liste blanche |
+| Superset | Projets communautaires | Passent souvent par l'exécution SQL libre de SQL Lab, susceptible de contourner le cadre prévu |
+| PostgreSQL | Implémentations Node/Python génériques | Exposent l'ensemble des schémas sans filtrage applicatif ni formatage adapté à un petit contexte |
 
-Ce que les serveurs maison apportent :
+Écrire des connecteurs internes concis permet de maîtriser strictement la surface exposée, de regrouper tous les serveurs dans une seule image Python légère et de renvoyer des réponses synthétiques adaptées à la fenêtre de contexte d'un modèle 4B. Le protocole restant standard, le remplacement futur d'un sous-serveur se résumerait à modifier un point de montage dans `serveur.py`.
 
-1. **Surface maîtrisée** : 13 outils lecture seule + 1 action sur liste blanche. Avec les
-   MCP tiers il faudrait *retirer* des outils dangereux au lieu d'*ajouter* le nécessaire ;
-   un modèle 4b face à 40 outils génériques choisit mal.
-2. **Défense en profondeur SQL** (rôle dédié + transaction read only + filtre `SELECT`
-   unique + `statement_timeout`) : aucun MCP Postgres tiers ne fournit les quatre.
-3. **Un seul conteneur, une seule image Python** au lieu de quatre runtimes, sur un poste
-   16 Go.
-4. **Outils taillés pour un petit modèle** : descriptions courtes, résultats résumés
-   (`dernier_build` renvoie des compteurs par statut, pas 62 nœuds bruts), liens vers les
-   UI. Les MCP génériques renvoient du JSON brut qui sature un contexte de 8 k jetons.
-5. **Sémantique métier** : `lancable_par_assistant`, lien dbt docs, URL du run Prefect.
-6. **Testabilité** : fonctions pures testées par pytest, sans Docker.
+### Choix de l'interface
 
-Coût assumé : ~600 lignes à maintenir et pas de bénéfice des évolutions des MCP officiels.
-Le protocole étant standard, remplacer `/dbt` par `dbt-mcp` le jour où il gère dbt Core en
-lecture seule se résume à changer un `Mount` dans `serveur.py`.
-
-### Comparaison des approches
-
-| Option | Couplage | Contrôle des actions | Poids | Testabilité |
-|---|---|---|---|---|
-| Appels directs aux API depuis le chatbot | fort (code du chatbot lié à chaque API) | à réinventer | léger | moyenne |
-| Serveurs MCP tiers « sur étagère » | faible | variable, souvent écriture autorisée | un conteneur par serveur | faible |
-| **Serveurs MCP maison, montés ensemble** | faible, protocole standard | annotations + liste blanche + confirmation | un conteneur | bonne (fonctions pures) |
-
-Le MCP apporte surtout la **réutilisabilité** : les mêmes serveurs servent à l'assistant
-Chainlit, à la CLI de démonstration (`make demo-assistant`) et, demain, à un IDE ou à un
-autre modèle, sans changer une ligne.
+Open WebUI impose un proxy intermédiaire (`mcpo`) pour consommer du MCP et pèse plus lourd ; Streamlit ne fournit ni gestion native des étapes d'outils ni authentification OIDC clé en main ; LibreChat ajoute une pile Node.js et MongoDB inutile ici. Chainlit couvre nativement ces trois besoins en Python.
 
 ## Conséquences
 
-- Deux services de plus dans le profil `ia` (`mcp` 256 Mo, `assistant` 512 Mo), une image
-  commune `terradata/assistant`. Le profil `ia` reste optionnel.
-- Nouveaux secrets : `PG_MDP_ASSISTANT`, `KEYCLOAK_ASSISTANT_SECRET`, `ASSISTANT_SECRET_KEY`
-  (générés par `make secrets`). Nouveau rôle PostgreSQL `assistant` et nouveau client
-  Keycloak `assistant` (créés à l'initialisation ; sur un environnement déjà initialisé,
-  les créer à la main ou réinitialiser les volumes).
-- Latence : 10 à 40 s par question sur CPU selon le nombre d'appels d'outils (le cache de
-  préfixe d'Ollama amortit le prompt système et les définitions d'outils entre les tours).
-- Le modèle 4b se trompe parfois dans l'interprétation d'un résultat (ex. confondre la
-  sévérité configurée d'un test dbt avec son statut) : les clés JSON renvoyées par les
-  outils sont nommées sans ambiguïté et les descriptions d'outils restent courtes.
-- La RLS Superset ne s'applique pas aux requêtes SQL de l'assistant (compte de service) :
-  les utilisateurs du groupe `territoires` voient toutes les communes via l'assistant. Si
-  cela devient un besoin, passer le `code_territoire` de l'utilisateur en filtre
-  obligatoire dans le serveur PostgreSQL.
+- Le profil `ia` ajoute deux conteneurs légers (`mcp` limité à 256 Mo, `assistant` à 512 Mo) partageant la même image `terradata/assistant`, ainsi que trois secrets générés automatiquement (`PG_MDP_ASSISTANT`, `KEYCLOAK_ASSISTANT_SECRET`, `ASSISTANT_SECRET_KEY`).
+- Sur CPU, une question nécessitant plusieurs appels d'outils prend entre 10 et 40 secondes (le cache de préfixe d'Ollama réutilisant le prompt système d'un tour à l'autre).
+- Le serveur MCP PostgreSQL utilisant un compte de service unique, la RLS Superset ne s'applique pas aux requêtes SQL de l'assistant : les membres du groupe `territoires` autorisés sur Chainlit interrogent l'ensemble du schéma `marts`. Si un cloisonnement par territoire devenait requis dans le chat, le filtre `code_territoire` devrait être injecté côté serveur MCP à partir du jeton utilisateur.

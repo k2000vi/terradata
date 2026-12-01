@@ -150,7 +150,7 @@ def entrainer_et_journaliser(caracteristiques: pl.DataFrame, horizon_jours: int)
             mlflow.MlflowClient().set_registered_model_alias(NOM_MODELE, ALIAS_PRODUCTION, version)
 
     journal.info(
-        "Modèle %s v%s : MAE validation %.3f m³/s (naïf %.3f, production %s) — %s",
+        "Modèle %s v%s : MAE validation %.3f m³/s (naïf %.3f, production %s) : %s",
         NOM_MODELE,
         version,
         mae_validation,

@@ -1,4 +1,4 @@
-"""Tests de l'assistant augmenté (ADR 0020) : catalogue, observabilité, accès — fonctions pures."""
+"""Tests de l'assistant augmenté (ADR 0020) : catalogue, observabilité, accès (fonctions pures)."""
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError

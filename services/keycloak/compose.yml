@@ -1,5 +1,4 @@
-# ------------------------------------------------------------------------------
-# Keycloak — identité unique (SSO OIDC) de la plateforme (ADR 0008)
+# Keycloak : identité unique (SSO OIDC) de la plateforme (ADR 0008)
 # - keycloak-realm : rend le gabarit `realm/terradata.template.json` avec les
 #   secrets du `.env` (clients, mots de passe de démo) dans un volume partagé.
 # - keycloak       : importe ce realm au démarrage (`--import-realm`, idempotent :
@@ -11,7 +10,6 @@
 #   demo_perigueux  groupe territoires      -> rôle Superset Territoire (RLS)
 #   demo_bergerac   groupe territoires
 #   demo_sarlat     groupe territoires
-# ------------------------------------------------------------------------------
 services:
   keycloak-realm:
     image: python:${VERSION_PYTHON_ALPINE}

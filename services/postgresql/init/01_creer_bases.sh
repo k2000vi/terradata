@@ -1,12 +1,10 @@
 #!/bin/bash
-# ------------------------------------------------------------------------------
 # Création des bases et utilisateurs de terradata (exécuté une seule fois, au
 # premier démarrage du volume, par l'entrypoint officiel PostgreSQL).
 #
 # Principe du moindre privilège : chaque service possède sa base ; la base
 # `analytic` a quatre rôles (propriétaire dbt, écriture prefect_worker,
 # lecture seule superset_ro et atelier).
-# ------------------------------------------------------------------------------
 set -euo pipefail
 
 # Les mots de passe passent par des variables psql (-v) : jamais concaténés

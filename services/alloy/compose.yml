@@ -1,9 +1,7 @@
-# ------------------------------------------------------------------------------
-# Alloy — collecteur de logs des conteneurs Docker vers Loki (profil observabilite)
+# Alloy : collecteur de logs des conteneurs Docker vers Loki (profil observabilite)
 # Alloy découvre les conteneurs du projet via le socket Docker (lecture seule),
 # lit leur sortie standard, masque les secrets évidents puis pousse vers Loki.
 # Alloy remplace Promtail, déprécié par Grafana depuis 2025.
-# ------------------------------------------------------------------------------
 services:
   alloy:
     image: grafana/alloy:${VERSION_ALLOY}

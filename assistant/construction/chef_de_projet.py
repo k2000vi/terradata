@@ -211,7 +211,7 @@ def rediger(rapport: Rapport) -> str:
         f"- Intention : {d.description or '(non précisée)'}",
         f"- Généré le {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}"
         + (" en mode sans modèle" if rapport.sans_modele else ""),
-        f"- Verdict global : {'✅ prêt à relire' if rapport.ok else '❌ incomplet'}",
+        f"- Verdict global : {'prêt à relire' if rapport.ok else 'incomplet'}",
         "",
         "## Agents",
         "",
@@ -219,17 +219,23 @@ def rediger(rapport: Rapport) -> str:
         "|---|---|---|---|",
     ]
     for e in rapport.etapes:
-        resume = " ".join(e.resume.split())[:200] or "—"
+        resume = " ".join(e.resume.split())[:200] or "-"
         detail = resume if e.ok else "; ".join(e.erreurs)[:300]
-        lignes.append(f"| {e.agent} | {e.essais} | {e.duree_s} s | {'✅' if e.ok else '❌'} {detail} |")
+        statut = "[OK]" if e.ok else "[ECHEC]"
+        lignes.append(f"| {e.agent} | {e.essais} | {e.duree_s} s | {statut} {detail} |")
     lignes += ["", "## Fichiers proposés", ""]
     for nom in rapport.fichiers:
         verdict = rapport.verdicts.get(nom)
-        etat = "" if verdict is None else (" ✅" if verdict["ok"] else " ❌ " + "; ".join(verdict["erreurs"]))
+        if verdict is None:
+            etat = ""
+        elif verdict["ok"]:
+            etat = " [OK]"
+        else:
+            etat = " [ECHEC] " + "; ".join(verdict["erreurs"])
         avert = (
             ""
             if not verdict or not verdict["avertissements"]
-            else " ⚠️ " + "; ".join(verdict["avertissements"])
+            else " [Attention] " + "; ".join(verdict["avertissements"])
         )
         lignes.append(f"- `{nom}`{etat}{avert}")
     lignes += [

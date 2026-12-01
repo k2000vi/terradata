@@ -89,5 +89,5 @@ if __name__ == "__main__":
     try:
         main()
     except RuntimeError as erreur:
-        print(f"mlflow : démarrage impossible — {erreur}", file=sys.stderr)
+        print(f"mlflow : démarrage impossible : {erreur}", file=sys.stderr)
         sys.exit(1)

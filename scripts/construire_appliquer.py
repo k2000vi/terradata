@@ -3,7 +3,7 @@
 Étapes (chacune peut être sautée par une option) :
 1. branche git `agent/<sujet>` ;
 2. copie des fichiers (flow Prefect, modèles dbt, schema) aux bons endroits et ajout
-   du déploiement dans `flows/prefect.yaml` — refus d'écraser sauf `--forcer` ;
+   du déploiement dans `flows/prefect.yaml` (refus d'écraser sauf `--forcer) ;
 3. ré-enregistrement des déploiements puis exécution du flow d'ingestion et de dbt
    dans le worker Prefect ;
 4. provisionnement du dashboard Superset (dataset, graphiques, rôle et RLS).

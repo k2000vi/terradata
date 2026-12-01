@@ -70,7 +70,7 @@ def lire_json(url: str) -> list[dict]:
     try:
         with urllib.request.urlopen(url, timeout=10) as reponse:
             contenu = reponse.read().decode("utf-8").strip()
-    except Exception as erreur:  # noqa: BLE001 — affichage best effort
+    except Exception as erreur:  # noqa: BLE001 : affichage best effort
         print(f"  (indisponible : {erreur})")
         return []
     if not contenu:
@@ -96,14 +96,14 @@ def main() -> int:
     alertes = lire_json(URL_ALERTES)
     for alerte in alertes:
         labels = alerte.get("labels", {})
-        print(f"  [{labels.get('severity')}] {labels.get('alertname')} — flow {labels.get('flow')}")
+        print(f"  [{labels.get('severity')}] {labels.get('alertname')} : flow {labels.get('flow')}")
     if not alertes:
         print("  aucune")
 
     print("\nNotifications ntfy (sujet terradata, dernière heure) :")
     messages = [m for m in lire_json(URL_NTFY) if m.get("event") == "message"]
     for message in messages[-5:]:
-        print(f"  • {message.get('title', '')} — {message.get('message', '')[:160]}")
+        print(f"  - {message.get('title', '')} : {message.get('message', '')[:160]}")
     if not messages:
         print("  aucune")
     return 0
