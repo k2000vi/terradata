@@ -30,6 +30,7 @@ dbt/dbt_packages/
 .vscode/
 .DS_Store
 Thumbs.db
+AGENTS.md
 
 # dbt
 dbt/target/

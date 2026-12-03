@@ -357,7 +357,6 @@ terradata/
 ├── Makefile                  # point d'entrée unique des démonstrations et contrôles
 ├── .env.example              # catalogue des variables d'environnement (sans secret)
 ├── .sops.yaml                # règle de chiffrement age pour secrets/*.enc.*
-├── AGENTS.md                 # conventions techniques du dépôt
 ├── services/                 # un sous-dossier par service (compose.yml, Dockerfile, config)
 │   ├── traefik/ · keycloak/ · oauth2-proxy/
 │   ├── postgresql/           # image timescaledb-ha + script init/01_creer_bases.sh
