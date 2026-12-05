@@ -6,7 +6,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from assistant import impact
 from assistant.serveurs_mcp import acces, catalogue, modeles, observabilite
 
-# --- Catalogue -------------------------------------------------------------------
+# Catalogue
 
 
 @pytest.mark.parametrize(
@@ -118,7 +118,7 @@ def test_resumer_fiche_openmetadata() -> None:
     assert resume["colonnes"][0]["colonne"] == "code_insee"
 
 
-# --- Observabilité ---------------------------------------------------------------
+# Observabilité
 
 
 @pytest.mark.parametrize(("duree", "secondes"), [("15m", 900), ("2h", 7200), ("1d", 86400), (" 30M ", 1800)])
@@ -173,7 +173,7 @@ def test_formater_lignes_loki_trie_par_temps() -> None:
     assert lignes[0].endswith("b : premier")
 
 
-# --- Accès -----------------------------------------------------------------------
+# Accès
 
 
 def test_correspondance_groupes_roles(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -217,7 +217,7 @@ def test_valider_identifiant_refuse_vide() -> None:
         acces.valider_identifiant("  ", "Login")
 
 
-# --- Parcours d'impact -----------------------------------------------------------
+# Parcours d'impact
 
 
 def test_tables_finales_sans_doublon() -> None:
@@ -228,7 +228,7 @@ def test_tables_finales_sans_doublon() -> None:
     assert impact.tables_finales(lignage) == ["marts.dim_commune", "marts.a", "marts.b"]
 
 
-# --- modeles (MLflow) -------------------------------------------------------
+# modeles (MLflow)
 
 RUN_A = {
     "info": {

@@ -37,7 +37,7 @@ def contrat_exemple() -> ContratDonnees:
     return ContratDonnees.model_validate(EXEMPLE_CONTRAT)
 
 
-# --- Contrat -------------------------------------------------------------------------------
+# Contrat
 def test_contrat_exemple_valide_et_aller_retour_yaml() -> None:
     contrat = contrat_exemple()
     assert contrat.est_geographique and not contrat.est_temporel
@@ -60,7 +60,7 @@ def test_contrat_incoherent_refuse(modification: dict, motif: str) -> None:
         ContratDonnees.model_validate({**EXEMPLE_CONTRAT, **modification})
 
 
-# --- Inspection hors ligne -----------------------------------------------------------------
+# Inspection hors ligne
 def test_nom_snake_et_inference_de_types() -> None:
     assert inspection.nom_snake("Code INSEE (commune)") == "code_insee_commune"
     assert inspection.nom_snake("2e colonne") == "c_2e_colonne"
@@ -99,7 +99,7 @@ def test_json_tronque_est_repare_et_geojson_aplati() -> None:
     assert inspection.aplatir_geojson(entites) == [{"nom": "x", "longitude": 1.0, "latitude": 2.0}]
 
 
-# --- Confinement des écritures -------------------------------------------------------------
+# Confinement des écritures
 @pytest.mark.parametrize("chemin", ["../flows/x.py", "sous/dossier.sql", "script.sh", "", "/etc/passwd.md"])
 def test_proposition_refuse_les_chemins_hors_perimetre(dossier_propositions: Path, chemin: str) -> None:
     with pytest.raises(ValueError, match="refus"):
@@ -115,7 +115,7 @@ def test_proposition_ecrit_dans_son_dossier(dossier_propositions: Path) -> None:
         Proposition("Mauvais Sujet")
 
 
-# --- Gabarits et validations ---------------------------------------------------------------
+# Gabarits et validations
 def test_gabarits_produisent_du_code_valide(dossier_propositions: Path) -> None:
     contrat = contrat_exemple()
     assert validations.valider_flow(gabarits.generer_flow(contrat)).ok
@@ -160,7 +160,7 @@ def test_validations_refusent_ce_qui_doit_l_etre() -> None:
     assert "SELECT" in validations.valider_sql_dbt("delete from t", set(), set()).erreurs[0]
 
 
-# --- Chef de projet ------------------------------------------------------------------------
+# Chef de projet
 def outils_construction() -> list[Outil]:
     definitions = asyncio.run(serveur_construction.serveur.list_tools())
     return [
@@ -236,7 +236,7 @@ def test_perimetre_des_agents_est_disjoint_des_outils_de_lecture_plateforme() ->
     assert "inspecter_source" not in {o.nom for o in AGENT_MODELISATION.filtrer(outils)}
 
 
-# --- Commande de discussion /construire ---------------------------------------------
+# Commande de discussion /construire
 def test_analyser_commande_separe_parametres_et_description() -> None:
     demande = construire_cli.analyser_commande(
         "/construire piezo https://hubeau.eaufrance.fr/api/v1/x code_departement=24 Stations des nappes"
@@ -252,7 +252,7 @@ def test_analyser_commande_refuse_une_commande_incomplete(texte: str) -> None:
         construire_cli.analyser_commande(texte)
 
 
-# --- Contrat partiel complété par l'ébauche d'inspection -----------------------------
+# Contrat partiel complété par l'ébauche d'inspection
 def test_completer_contrat_reprend_l_ebauche_et_fusionne_les_colonnes() -> None:
     exemple = ContratDonnees.model_validate(EXEMPLE_CONTRAT)
     ebauche = exemple.model_dump(mode="json")

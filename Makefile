@@ -92,7 +92,7 @@ demo-impact: ## Démarre gouvernance + ia puis répond sans modèle : « si je c
 	$(COMPOSE) --profile core --profile gouvernance --profile ia up -d --build --wait
 	@$(PYTHON) scripts/afficher_impact.py $(or $(TABLE),marts.dim_commune)
 
-# --- Atelier d'exploration (ADR 0021) : JupyterLab, brouillons jamais pipelines
+# Atelier d'exploration (ADR 0021) : JupyterLab, brouillons jamais pipelines
 atelier: ## Démarre JupyterLab (profil atelier, SSO administrateurs) avec DuckDB, Polars, SQLAlchemy, Ollama
 	$(COMPOSE) --profile core --profile atelier up -d --build --wait
 	@$(PYTHON) scripts/afficher_acces.py --profils core atelier
@@ -105,12 +105,12 @@ atelier-executer: ## Exécute les trois notebooks de référence dans le contene
 atelier-hook: ## Installe le filtre git nbstripout (une fois par clone) : les sorties ne sont jamais commitées
 	@$(PYTHON) -m nbstripout --install
 	@echo "Filtre nbstripout installé dans .git/config (attributs : .gitattributes)."
-# --- Apprentissage automatique (ADR 0024) : MLflow, entraînement et prédiction par Prefect
+# Apprentissage automatique (ADR 0024) : MLflow, entraînement et prédiction par Prefect
 ml: ## Démarre MLflow (profil ml, SSO administrateurs) : suivi des entraînements, registre de modèles
 	$(COMPOSE) --profile core --profile ml up -d --build --wait
 	@$(PYTHON) scripts/afficher_acces.py --profils core ml
 
-# --- Agents de construction (ADR 0019) : une phrase -> flow + modèles dbt + dashboard, relus par un humain
+# Agents de construction (ADR 0019) : une phrase -> flow + modèles dbt + dashboard, relus par un humain
 CONSTRUIRE_PARAMS := $(foreach p,$(PARAMS),--param $(p))
 
 demo-construire: ## Démarre le profil ia puis fait proposer par les agents un pipeline Hub'Eau (stations piézométriques)

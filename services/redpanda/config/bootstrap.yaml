@@ -1,24 +1,24 @@
 # Propriétés du cluster, appliquées UNIQUEMENT à la création du cluster.
 # Ensuite : `rpk cluster config set <cle> <valeur>` puis reporter ici.
 
-# --- Sécurité ---
+# Sécurité
 superusers: ["admin"]
 kafka_enable_authorization: true
 sasl_mechanisms: ["SCRAM"]
 admin_api_require_auth: true
 schema_registry_enable_authorization: true
 
-# --- Nœud unique : pas de réplication ---
+# Nœud unique : pas de réplication
 default_topic_replications: 1
 default_topic_partitions: 1
 # Les topics sont créés explicitement par redpanda-init ou par Kafka Connect
 # (droit CREATE accordé par ACL) : jamais à la volée par un producteur.
 auto_create_topics_enabled: false
 
-# --- Rétention par défaut (protège le disque du poste) ---
+# Rétention par défaut (protège le disque du poste)
 # 3 jours ou 1 Gio par partition, la première limite atteinte s'applique.
 log_retention_ms: 259200000
 retention_bytes: 1073741824
 
-# --- Pas de télémétrie vers l'éditeur ---
+# Pas de télémétrie vers l'éditeur
 enable_metrics_reporter: false

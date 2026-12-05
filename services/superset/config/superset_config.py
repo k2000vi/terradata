@@ -27,13 +27,13 @@ def variable_obligatoire(nom: str) -> str:
     return valeur
 
 
-# --- Base de métadonnées (base `superset` de l'instance PostgreSQL partagée) ---
+# Base de métadonnées (base `superset` de l'instance PostgreSQL partagée)
 SQLALCHEMY_DATABASE_URI = (
     f"postgresql+psycopg2://superset:{variable_obligatoire('PG_MDP_SUPERSET')}@postgresql:5432/superset"
 )
 SECRET_KEY = variable_obligatoire("SUPERSET_SECRET_KEY")
 
-# --- Cache Redis (résultats de requêtes et état des filtres) --------------------
+# Cache Redis (résultats de requêtes et état des filtres)
 URL_REDIS = "redis://redis:6379/0"
 CACHE_CONFIG = {
     "CACHE_TYPE": "RedisCache",
@@ -45,14 +45,14 @@ DATA_CACHE_CONFIG = CACHE_CONFIG
 FILTER_STATE_CACHE_CONFIG = CACHE_CONFIG
 EXPLORE_FORM_DATA_CACHE_CONFIG = CACHE_CONFIG
 
-# --- Langue et fuseau ---------------------------------------------------------
+# Langue et fuseau
 BABEL_DEFAULT_LOCALE = "fr"
 LANGUAGES = {
     "fr": {"flag": "fr", "name": "Français"},
     "en": {"flag": "us", "name": "English"},
 }
 
-# --- Fonctionnalités -----------------------------------------------------------
+# Fonctionnalités
 FEATURE_FLAGS = {
     # La règle RLS utilise `{{ current_username() }}` : nécessite le moteur de templates.
     "ENABLE_TEMPLATE_PROCESSING": True,
@@ -61,7 +61,7 @@ FEATURE_FLAGS = {
     "ALERT_REPORTS": False,
 }
 
-# --- Identité : SSO OIDC Keycloak (ADR 0008) -------------------------------------
+# Identité : SSO OIDC Keycloak (ADR 0008)
 # L'URL publique de Keycloak est aussi joignable depuis ce conteneur (alias réseau
 # `auth.<domaine>` porté par Traefik) : l'émetteur des jetons est donc identique
 # pour le navigateur et pour Superset.
@@ -92,7 +92,7 @@ AUTH_ROLES_MAPPING = {
     "territoires": ["Territoire"],
 }
 
-# --- Sécurité : derrière Traefik, on fait confiance aux en-têtes X-Forwarded ---
+# Sécurité : derrière Traefik, on fait confiance aux en-têtes X-Forwarded
 ENABLE_PROXY_FIX = True
 WTF_CSRF_ENABLED = True
 TALISMAN_ENABLED = False  # pas de TLS en démo locale ; activé avec le profil `securite`

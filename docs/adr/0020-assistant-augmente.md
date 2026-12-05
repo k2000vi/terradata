@@ -39,7 +39,7 @@ Ce même jeton de service authentifie les lectures auprès d'OpenMetadata (`serv
 
 ### Parcours déterministes de référence
 
-Les modules `assistant/impact.py` et `assistant/incident.py` exécutent en Python la séquence exacte d'appels MCP d'une étude d'impact (`lignage_aval` puis `dashboards_utilisant` puis `qui_voit`) et d'un diagnostic de panne (`alertes_actives`, `etat_cibles`, dernier échec Prefect, `logs`). Accessibles en ligne de commande via `make demo-impact` et `make demo-incident DIAGNOSTIC=1`, ils fournissent un résultat déterministe hors modèle et servent de point de repère pour évaluer les synthèses rédigées dans Chainlit.
+Les modules `assistant/impact.py` et `assistant/incident.py` exécutent en Python la séquence exacte d'appels MCP d'une étude d'impact (`lignage_aval` puis `dashboards_utilisant` puis `qui_voit`) et d'un diagnostic de panne (`alertes_actives`, `etat_cibles`, dernier échec Prefect, `logs`). Accessibles en ligne de commande via `make demo-impact` et `make demo-incident DIAGNOSTIC=1`, ils fournissent un résultat déterministe hors modèle et donnent un point de repère pour évaluer les synthèses rédigées dans Chainlit.
 
 ## Alternatives écartées
 

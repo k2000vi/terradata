@@ -11,7 +11,7 @@ from assistant.modele import AppelOutil, ReponseModele
 from assistant.serveurs_mcp import dbt
 from assistant.serveurs_mcp.postgresql import verifier_requete_lecture
 
-# --- Garde-fous SQL --------------------------------------------------------------
+# Garde-fous SQL
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,7 @@ def test_requetes_ecriture_refusees(sql: str, motif: str) -> None:
         verifier_requete_lecture(sql)
 
 
-# --- Boucle d'agent --------------------------------------------------------------
+# Boucle d'agent
 
 OUTIL_LECTURE = Outil("postgresql", "lister_tables", "Liste", {"type": "object"}, lecture_seule=True)
 OUTIL_ACTION = Outil("prefect", "lancer_deploiement", "Lance", {"type": "object"}, lecture_seule=False)
@@ -137,7 +137,7 @@ def test_tronquer_resultat() -> None:
     assert "tronqué" in agent.tronquer_resultat("a" * 50, 10)
 
 
-# --- Artefacts dbt ----------------------------------------------------------------
+# Artefacts dbt
 
 MANIFEST = {
     "nodes": {

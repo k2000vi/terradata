@@ -26,7 +26,7 @@ Un bus d'événements permet de découpler producteurs et consommateurs tout en 
 | Architecture | broker JVM et scripts d'administration séparés | binaire C++ unique |
 | Empreinte mémoire minimale | ~2 Go | ~1 Go (`--memory=1G`) |
 | Administration CLI | jeu de scripts shell `kafka-*.sh` | outil unifié `rpk` (topics, comptes SASL, ACL, cluster) |
-| Compatibilité écosystème | implémentation de référence | protocole Kafka natif (Debezium, Bytewax et `librdkafka` fonctionnent sans adaptation) |
+| Compatibilité outils Kafka | implémentation de référence | protocole Kafka natif (Debezium, Bytewax et `librdkafka` fonctionnent sans adaptation) |
 | Haute disponibilité | oui | oui (cluster Raft à 3 nœuds) |
 
 Côté traitement de flux, Bytewax évite de déployer un cluster JVM (Flink ou Spark Structured Streaming) tout en laissant la logique métier (`streaming/detection.py`) testable par `pytest` hors infrastructure.

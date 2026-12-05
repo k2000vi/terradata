@@ -117,7 +117,7 @@ make dbt ARGS="test --select marts"   # passe des arguments spécifiques à dbt
 make demo-rls
 ```
 
-Le tableau de bord **Mon territoire** est partagé entre trois comptes de démonstration (`demo_perigueux`, `demo_bergerac`, `demo_sarlat`, rattachés au groupe Keycloak `territoires`). Une règle RLS Superset filtre dynamiquement toutes les requêtes SQL sur la table `rls.perimetre_utilisateur` produite par dbt : l'ajout ou le retrait d'un périmètre se gère par une simple ligne dans le seed versionné, sans intervention manuelle dans l'interface Superset ([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
+Le tableau de bord « Mon territoire » est partagé entre trois comptes de démonstration (`demo_perigueux`, `demo_bergerac`, `demo_sarlat`, rattachés au groupe Keycloak `territoires`). Une règle RLS Superset filtre dynamiquement toutes les requêtes SQL sur la table `rls.perimetre_utilisateur` produite par dbt : l'ajout ou le retrait d'un périmètre se gère par une simple ligne dans le seed versionné, sans intervention manuelle dans l'interface Superset ([ADR 0006](docs/adr/0006-rls-superset-alimentee-par-dbt.md)).
 
 Un second tableau de bord global (`Territoire : vue d'ensemble`) reste réservé aux administrateurs. L'ensemble est créé de manière idempotente via l'API REST par `scripts/superset_provisionner.py`.
 
@@ -173,7 +173,7 @@ Docker Compose lit toujours le fichier `.env` local au démarrage ; `sops` et `a
 make demo-stream      # environ 2,5 Go de RAM : Redpanda, Console, Debezium, Bytewax, simulateur
 ```
 
-Un simulateur rejoue les débits Hub'Eau sous forme de relevés capteurs sur le topic `mesures.debit` (un point toutes les 2 secondes par station, léger bruit aléatoire et injection périodique de pics). Un dataflow **Bytewax** calcule une moyenne glissante sur 15 minutes par station et isole tout écart supérieur à 50 % :
+Un simulateur rejoue les débits Hub'Eau sous forme de relevés capteurs sur le topic `mesures.debit` (un point toutes les 2 secondes par station, léger bruit aléatoire et injection périodique de pics). Un dataflow Bytewax calcule une moyenne glissante sur 15 minutes par station et isole tout écart supérieur à 50 % :
 
 ```text
  mesures reçues (15 dernières minutes) | 384
@@ -192,7 +192,7 @@ Les mesures enrichies sont stockées dans l'hypertable `brut.mesures_debit_temps
 make demo-cdc
 ```
 
-Un premier flow applique des insertions, mises à jour et suppressions sur la table métier `operationnel.interventions`. **Debezium** lit le journal de réplication logique PostgreSQL (`pgoutput`) et diffuse chaque événement sur `cdc.operationnel.interventions`, qu'un second flow Prefect consolide dans `brut.interventions_evenements` avec l'état avant/après modification ([ADR 0002](docs/adr/0002-redpanda-et-usage-du-bus.md), [ADR 0016](docs/adr/0016-nifi-reporte.md)).
+Un premier flow applique des insertions, mises à jour et suppressions sur la table métier `operationnel.interventions`. Debezium lit le journal de réplication logique PostgreSQL (`pgoutput`) et diffuse chaque événement sur `cdc.operationnel.interventions`, qu'un second flow Prefect consolide dans `brut.interventions_evenements` avec l'état avant/après modification ([ADR 0002](docs/adr/0002-redpanda-et-usage-du-bus.md), [ADR 0016](docs/adr/0016-nifi-reporte.md)).
 
 ## Observabilité : métriques, logs et alertes (profil `observabilite`)
 
@@ -200,10 +200,10 @@ Un premier flow applique des insertions, mises à jour et suppressions sur la ta
 make demo-observabilite   # environ 1 Go de RAM : Prometheus, Alertmanager, ntfy, Loki, Alloy, Grafana
 ```
 
-- **Prometheus** interroge 11 cibles (Traefik, PostgreSQL via `postgres-exporter`, Prefect, Keycloak, Grafana, Loki, Alloy, cAdvisor) et évalue les règles d'alerte : arrêt de service, saturation de connexions PostgreSQL, transactions bloquées, deadlocks, pression mémoire des conteneurs et erreurs HTTP 5xx.
-- **Alertmanager** achemine les notifications vers **ntfy** (sujet local `terradata`, consultable sur navigateur ou mobile).
-- **Alloy** collecte les journaux de tous les conteneurs du projet, applique un masquage automatique sur les secrets éventuels (`password=`, `token=`, URL de connexion) et les transmet à **Loki** (rétention locale de 7 jours, [ADR 0010](docs/adr/0010-loki-plutot-qu-elastic.md)).
-- **Grafana** provisionne cinq tableaux de bord : état de la plateforme, PostgreSQL, exécutions Prefect & dbt, explorateur de logs et suivi de dérive des prévisions ML.
+- Prometheus interroge 11 cibles (Traefik, PostgreSQL via `postgres-exporter`, Prefect, Keycloak, Grafana, Loki, Alloy, cAdvisor) et évalue les règles d'alerte : arrêt de service, saturation de connexions PostgreSQL, transactions bloquées, deadlocks, pression mémoire des conteneurs et erreurs HTTP 5xx.
+- Alertmanager achemine les notifications vers ntfy (sujet local `terradata`, consultable sur navigateur ou mobile).
+- Alloy collecte les journaux de tous les conteneurs du projet, applique un masquage automatique sur les secrets éventuels (`password=`, `token=`, URL de connexion) et les transmet à Loki (rétention locale de 7 jours, [ADR 0010](docs/adr/0010-loki-plutot-qu-elastic.md)).
+- Grafana provisionne cinq tableaux de bord : état de la plateforme, PostgreSQL, exécutions Prefect & dbt, explorateur de logs et suivi de dérive des prévisions ML.
 
 ## IA locale, RAG et serveurs MCP (profil `ia`)
 
@@ -226,7 +226,7 @@ make demo-assistant
 make demo-assistant QUESTION="Le dernier build dbt est-il passé ?"
 ```
 
-L'interface Chainlit (http://assistant.terradata.localhost) dialogue avec un service ASGI interne `mcp` qui regroupe **9 serveurs FastMCP** (43 outils au total) : **8 serveurs exposés à l'assistant conversationnel** (32 outils, dont 31 en lecture seule) et **1 serveur dédié aux agents de construction** (11 outils confinés au dossier `propositions/`).
+L'interface Chainlit (http://assistant.terradata.localhost) dialogue avec un service ASGI interne `mcp` qui regroupe 9 serveurs FastMCP (43 outils au total) : 8 serveurs exposés à l'assistant conversationnel (32 outils, dont 31 en lecture seule) et 1 serveur dédié aux agents de construction (11 outils confinés au dossier `propositions/`).
 
 | Serveur MCP | Outils | Portée et garde-fous |
 |---|---|---|

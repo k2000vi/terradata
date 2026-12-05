@@ -154,7 +154,7 @@ def valider_fichier(proposition: Proposition, nom: str, contenu: str) -> validat
     return resultat
 
 
-# --- Lecture -----------------------------------------------------------------------------
+# Lecture
 @serveur.tool(annotations=LECTURE_SEULE)
 def inspecter_source(
     url: str, sujet: str, parametres: dict[str, str] | None = None, chemin_donnees: str = ""
@@ -207,7 +207,7 @@ def valider_proposition(sujet: str) -> dict:
     return {"sujet": sujet, "ok": all(v["ok"] for v in verdicts.values()), "fichiers": verdicts}
 
 
-# --- Écriture ----------------------------------------------------------------------------
+# Écriture
 @serveur.tool(annotations=ACTION)
 def proposer_contrat(contrat: dict, sujet: str = "") -> dict:
     """Valide et enregistre le contrat de données (propositions/<sujet>/contrat.yml).

@@ -28,5 +28,5 @@ Tous les déploiements sont déclarés dans `flows/prefect.yaml` et enregistrés
 ## Conséquences
 
 - Les pipelines restent du code Python ordinaire : un flow peut être lancé à la demande par CLI (`python -m ingestion.communes`), via un déploiement (`prefect deployment run`) ou par l'assistant MCP sur liste blanche.
-- Les artefacts Markdown Prefect (`create_markdown_artifact`) servent de compte rendu lisible dans l'interface pour les résultats `dbt build` et les diagnostics d'incident, et les hooks `on_failure` déclenchent automatiquement la chaîne d'alerte.
+- Les artefacts Markdown Prefect (`create_markdown_artifact`) produisent un compte rendu lisible dans l'interface pour les résultats `dbt build` et les diagnostics d'incident, et les hooks `on_failure` déclenchent automatiquement la chaîne d'alerte.
 - Pour ne pas casser `docker compose up --wait` (qui considère tout conteneur one-shot terminé comme une anomalie selon les versions), la création du work pool `demo` et l'enregistrement des déploiements sont exécutés dans la commande de démarrage du `prefect-worker` avant `prefect worker start`.

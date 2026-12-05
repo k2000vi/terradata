@@ -27,7 +27,7 @@ CLAUSE_RLS = (
 )
 
 
-# --- Aides de construction ---------------------------------------------------------
+# Aides de construction
 def metrique(colonne: str, agregat: str, libelle: str) -> dict:
     """Décrit une métrique Superset simple (agrégat sur une colonne)."""
     return {
@@ -122,7 +122,7 @@ def graphique_total(nom: str, id_dataset: int, id_dashboard: int, mesure: dict, 
     return definition_graphique(nom, id_dataset, id_dashboard, params, requete)
 
 
-# --- Étapes de provisionnement ---------------------------------------------------
+# Étapes de provisionnement
 def creer_base(client: ClientSuperset, mdp_superset_ro: str) -> int:
     """Connexion `analytic` en lecture seule (rôle PostgreSQL `superset_ro`)."""
     print("Connexion à la base analytic")

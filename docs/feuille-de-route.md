@@ -40,7 +40,7 @@ Trois serveurs MCP en lecture seule complètent l'assistant pour croiser le lign
 - **`observabilite`** : récupération des alertes actives dans Alertmanager, de l'état des cibles Prometheus, de résumés de métriques PromQL (min, max, dernière valeur) et des dernières lignes de logs dans Loki (déjà masquées par Alloy).
 - **`acces`** : interrogation de Keycloak via un compte de service restreint au rôle `view-users` (groupes et identifiants uniquement, sans exposition des adresses e-mail) croisée avec `superset__dashboards_utilisant` et la table de correspondance des rôles pour déterminer quels profils consultent une table donnée.
 
-Deux parcours déterministes (`assistant/impact.py` et `assistant/incident.py`, exposés par `make demo-impact` et `make demo-incident DIAGNOSTIC=1`) exécutent ces enchaînements sans modèle et servent de référence face aux réponses formulées dans Chainlit. En complément, `inspecter_source` vérifie dans PostgreSQL et Marquez si un jeu de données du même nom existe déjà avant toute nouvelle proposition.
+Deux parcours déterministes (`assistant/impact.py` et `assistant/incident.py`, exposés par `make demo-impact` et `make demo-incident DIAGNOSTIC=1`) exécutent ces enchaînements sans modèle et donnent une référence face aux réponses formulées dans Chainlit. En complément, `inspecter_source` vérifie dans PostgreSQL et Marquez si un jeu de données du même nom existe déjà avant toute nouvelle proposition.
 
 ### J11 : Atelier d'exploration JupyterLab ([ADR 0021](adr/0021-atelier-exploration.md))
 

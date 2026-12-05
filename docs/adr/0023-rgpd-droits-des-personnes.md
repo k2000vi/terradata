@@ -32,7 +32,7 @@ columns:
       duree_conservation: 3 ans
 ```
 
-Un utilitaire `scripts/rgpd_registre.py` parcourt `manifest.json`, recoupe le lignage et génère `docs/rgpd/registre.md` (tables, colonnes, catégories, durées de conservation et flows producteurs). Ce document constitue une base technique synchronisée avec le code pour le registre des activités de traitement (article 30), et ses tags sont repris lors de l'ingestion dans OpenMetadata ([ADR 0018](0018-openmetadata-profil-catalogue.md)). Toute colonne non déclarée dans `schema.yml` ne pouvant être ciblée automatiquement, la revue des schémas dbt devient le point de contrôle obligatoire.
+Un utilitaire `scripts/rgpd_registre.py` parcourt `manifest.json`, recoupe le lignage et génère `docs/rgpd/registre.md` (tables, colonnes, catégories, durées de conservation et flows producteurs). Ce document fournit une base technique synchronisée avec le code pour le registre des activités de traitement (article 30), et ses tags sont repris lors de l'ingestion dans OpenMetadata ([ADR 0018](0018-openmetadata-profil-catalogue.md)). Toute colonne non déclarée dans `schema.yml` ne pouvant être ciblée automatiquement, la revue des schémas dbt devient le point de contrôle obligatoire.
 
 ### 3. Isolation de la table de correspondance
 

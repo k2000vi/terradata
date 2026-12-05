@@ -19,7 +19,7 @@ Avec une vingtaine de conteneurs répartis sur l'ensemble des profils, le suivi 
 |---|---|---|---|---|
 | Elasticsearch + Kibana | 2 à 4 Go | indexation plein texte intégrale | Kibana | empreinte JVM lourde |
 | OpenSearch + Dashboards | 2 à 4 Go | indexation plein texte intégrale | Dashboards | empreinte similaire à Elasticsearch |
-| Loki + Alloy | 200 à 400 Mo | indexation des étiquettes uniquement, filtrage à la lecture | Grafana (déjà déployé) | intégration native avec l'écosystème Prometheus |
+| Loki + Alloy | 200 à 400 Mo | indexation des étiquettes uniquement, filtrage à la lecture | Grafana (déjà déployé) | intégration native avec la pile Prometheus |
 | VictoriaLogs | ~200 Mo | indexation légère | plugin Grafana | moins répandu dans l'outillage standard |
 
 N'indexer que des étiquettes stables et peu nombreuses (`service`, `conteneur`) correspond bien au besoin d'exploitation d'une plateforme de cette taille : sélection du service en cause puis recherche plein texte sur la fenêtre temporelle de l'incident. Grafana Alloy est retenu à la place de Promtail, désormais en fin de vie.

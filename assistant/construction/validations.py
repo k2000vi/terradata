@@ -39,7 +39,7 @@ class Resultat:
         return {"ok": self.ok, "erreurs": self.erreurs, "avertissements": self.avertissements}
 
 
-# --- Flow Python ------------------------------------------------------------------------
+# Flow Python
 def module_racine(nom: str) -> str:
     return nom.split(".")[0]
 
@@ -76,7 +76,7 @@ def valider_flow(code: str) -> Resultat:
     return resultat
 
 
-# --- SQL dbt ----------------------------------------------------------------------------
+# SQL dbt
 def dossier_modeles() -> Path:
     return Path(os.environ.get("DBT_PROJECT_DIR", "/opt/dbt")) / "models"
 
@@ -136,7 +136,7 @@ def valider_sql_dbt(sql: str, modeles_connus: set[str], sources_connues: set[str
     return resultat
 
 
-# --- schema.yml et dashboard ------------------------------------------------------------
+# schema.yml et dashboard
 def charger_schema(texte: str) -> dict:
     """Charge un schema.yml dbt et vérifie sa structure minimale.
 

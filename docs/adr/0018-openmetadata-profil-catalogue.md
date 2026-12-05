@@ -21,7 +21,7 @@ OpenMetadata 2.0 est intégré dans un profil Compose dédié `catalogue`, désa
 | Collecte des métadonnées | Conteneur ponctuel `openmetadata-ingestion` exécutant `services/openmetadata/catalogue/ingerer.py`, sans Airflow | Évite 1,5 Go de RAM supplémentaires et un second ordonnanceur face à Prefect |
 | Périmètre catalogué | Schémas PostgreSQL (`brut`, `staging`, `marts`, `rls` via le rôle lecture seule `catalogue`), artefacts dbt (`manifest.json`, `catalog.json`, `run_results.json`) et registre MLflow si le profil `ml` répond | Réutilisation directe des descriptions, tests et dépendances déjà calculés |
 | Authentification web | OIDC natif sur Keycloak (`catalogue.<domaine>`, client `openmetadata`) | Connexion directe sans double portail ; `admin` reçoit les droits d'administration (`AUTHORIZER_ADMIN_PRINCIPALS`), les autres comptes sont créés en lecture seule |
-| Authentification d'ingestion | Jeton obtenu auprès de Keycloak permettant de récupérer le JWT interne de `ingestion-bot` | Aucun mot de passe statique propre à OpenMetadata à maintenir |
+| Authentification d'ingestion | Jeton obtenu auprès de Keycloak pour récupérer le JWT interne de `ingestion-bot` | Aucun mot de passe statique propre à OpenMetadata à maintenir |
 
 ### Articulation avec Marquez
 

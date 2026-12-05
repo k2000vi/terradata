@@ -15,7 +15,7 @@ from assistant.construction.contrat import TYPES_SQL, Colonne, ContratDonnees
 AGREGATS_PAR_DEFAUT = {"entier": "SUM", "decimal": "AVG"}
 
 
-# --- Flow Prefect -----------------------------------------------------------------------
+# Flow Prefect
 def expression_polars(colonne: Colonne) -> str:
     """Expression Polars convertissant la colonne source (lue en texte) vers son type cible."""
     base = f'pl.col("{colonne.nom_source}").cast(pl.Utf8).str.strip_chars()'
@@ -178,7 +178,7 @@ def generer_deploiement(contrat: ContratDonnees) -> dict:
     }
 
 
-# --- Modèles dbt ---------------------------------------------------------------------
+# Modèles dbt
 def nom_staging(contrat: ContratDonnees) -> str:
     return f"stg_{contrat.sujet}"
 
@@ -311,7 +311,7 @@ def generer_schema_yml(contrat: ContratDonnees) -> str:
     return yaml.safe_dump(schema, allow_unicode=True, sort_keys=False, width=110)
 
 
-# --- Tableau de bord Superset ---------------------------------------------------------
+# Tableau de bord Superset
 def libelle(nom: str) -> str:
     return nom.replace("_", " ").capitalize()
 
