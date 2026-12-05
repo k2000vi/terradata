@@ -3,7 +3,7 @@
 > Plateforme data complète (ingestion open data, zone brute S3, transformation dbt, géomatique PostGIS, séries temporelles, streaming, observabilité, MLflow et agents MCP locaux) déployable sur un seul poste avec Docker Compose et documentée par des ADR.
 
 [![CI](https://github.com/k2000vi/terradata/actions/workflows/ci.yml/badge.svg)](https://github.com/k2000vi/terradata/actions/workflows/ci.yml)
-![Licence MIT](https://img.shields.io/badge/licence-MIT-green)
+[![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue)](./LICENSE)
 ![Docker Compose](https://img.shields.io/badge/docker%20compose-%E2%89%A5%202.20-blue)
 
 ---
@@ -433,4 +433,4 @@ make test                     # suite de tests unitaires pytest
 
 ## Licence
 
-Distribué sous licence MIT. Voir le fichier [LICENSE](LICENSE).
+Distribué sous licence GNU Affero General Public License v3.0 (AGPL-3.0). Voir le fichier [LICENSE](./LICENSE).
