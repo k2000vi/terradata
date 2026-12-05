@@ -10,27 +10,27 @@ jobs:
     name: Lint et tests unitaires
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Installer les dépendances de développement
         run: uv sync --group dev
       - name: Ruff (lint et format)
         run: |
-          uv run ruff check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue tests
-          uv run ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue tests
+          uv run ruff check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue services/mlflow tests
+          uv run ruff format --check scripts flows streaming assistant services/debezium services/keycloak/realm services/openmetadata/catalogue services/mlflow tests
       - name: Tests unitaires
         run: uv run pytest -q
       - name: Valider la configuration Compose
         run: |
           cp .env.example .env
-          docker compose --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue --profile atelier config --quiet
+          docker compose --profile core --profile streaming --profile gouvernance --profile observabilite --profile ia --profile catalogue --profile atelier --profile ml config --quiet
 
   demo:
     name: Démarrage du socle et vérification de santé
     runs-on: ubuntu-latest
     needs: qualite
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Générer les secrets
         run: python scripts/generer_env.py
       - name: Démarrer le profil core

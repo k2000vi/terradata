@@ -21,9 +21,6 @@ donnees/cache/*
 !donnees/cache/.gitkeep
 *.parquet
 *.duckdb
-dbt/target/
-dbt/logs/
-dbt/dbt_packages/
 
 # IDE / OS
 .idea/

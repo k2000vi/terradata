@@ -1,5 +1,6 @@
 """Tests des scripts d'outillage (sans Docker)."""
 
+import re
 from pathlib import Path
 
 import polars as pl
@@ -118,3 +119,20 @@ def test_datasets_openlineage_suivent_la_convention_dbt() -> None:
 
     http = dataset_http("https://geo.api.gouv.fr/departements/24/communes?fields=nom")
     assert http == {"namespace": "https://geo.api.gouv.fr", "name": "/departements/24/communes"}
+
+
+def test_postgresql_compose_transmet_tous_les_mdp_init() -> None:
+    """Chaque mot de passe PG_MDP_* lu par 01_creer_bases.sh doit exister dans compose.yml et .env.example."""
+    racine = Path(__file__).resolve().parents[1]
+    script_init = (racine / "services/postgresql/init/01_creer_bases.sh").read_text(encoding="utf-8")
+    compose_pg = (racine / "services/postgresql/compose.yml").read_text(encoding="utf-8")
+    env_exemple = (racine / ".env.example").read_text(encoding="utf-8")
+
+    variables_init = set(re.findall(r"PG_MDP_[A-Z_]+", script_init))
+    variables_compose = set(re.findall(r"PG_MDP_[A-Z_]+", compose_pg))
+    variables_exemple = set(re.findall(r"^(PG_MDP_[A-Z_]+)=", env_exemple, re.MULTILINE))
+
+    manquantes_compose = sorted(variables_init - variables_compose)
+    manquantes_exemple = sorted(variables_init - variables_exemple)
+    assert not manquantes_compose, f"Absentes de services/postgresql/compose.yml : {manquantes_compose}"
+    assert not manquantes_exemple, f"Absentes de .env.example : {manquantes_exemple}"
